@@ -50,6 +50,7 @@
 #include <limits>
 
 #include "include/sys/UrlScheme.hpp"
+#include "include/sys/KillSwitch.hpp"
 #include "include/ui/mainwindow.h"
 #include "include/ui/setting/DiagnosticsTab.h"
 #include "include/ui/utils/NativeFileDialog.h"
@@ -454,6 +455,11 @@ DialogBasicSettings::DialogBasicSettings(QWidget *parent)
     ui->mozilla_cert->setChecked(snapshot_.use_mozilla_certs);
     S_LOAD_BOOL(xray_use_system_ca)
     S_LOAD_BOOL(kill_switch)
+    ui->kill_switch_recovery->setText(
+        tr("Requires Tun mode and administrator/root privileges. Emergency access recovery: %1")
+            .arg(Sys::KillSwitch::EmergencyRecoveryHint()));
+    refreshKillSwitchStatus();
+    connect(Sys::KillSwitch::instance(), &Sys::KillSwitch::stateChanged, this, &DialogBasicSettings::refreshKillSwitchStatus);
 
     S_LOAD_BOOL(skip_cert)
 
@@ -593,6 +599,29 @@ void DialogBasicSettings::refreshUrlSchemeStatus() {
     show(ui->file_assoc_status, Association::ConfigFiles);
 }
 
+void DialogBasicSettings::refreshKillSwitchStatus() {
+    const auto *ks = Sys::KillSwitch::instance();
+    const auto &tk = themeManager()->tokens;
+    ui->kill_switch_status->setText(tr("OS firewall status: %1").arg(ks->statusSummary()));
+    QColor color = tk.muted;
+    switch (ks->effectiveState()) {
+        case Sys::KillSwitch::EffectiveState::Protected:
+            color = tk.success;
+            break;
+        case Sys::KillSwitch::EffectiveState::Error:
+            color = tk.danger;
+            break;
+        case Sys::KillSwitch::EffectiveState::Blocked:
+            color = tk.warning;
+            break;
+        case Sys::KillSwitch::EffectiveState::Disabled:
+        case Sys::KillSwitch::EffectiveState::Arming:
+        case Sys::KillSwitch::EffectiveState::Disarming:
+            break;
+    }
+    ui->kill_switch_status->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+}
+
 void DialogBasicSettings::accept() {
     if (!form->validateAll()) return;
     Configs::SettingsValues proposed = snapshot_;
@@ -689,6 +718,27 @@ void DialogBasicSettings::accept() {
     proposed.use_mozilla_certs = ui->mozilla_cert->isChecked();
     S_SAVE_BOOL(xray_use_system_ca)
     S_SAVE_BOOL(kill_switch)
+
+    if (!snapshot_.kill_switch && proposed.kill_switch) {
+        QMessageBox confirm(QMessageBox::Warning, tr("Enable strict Kill Switch"),
+                            tr("Strict Kill Switch blocks all IPv4, IPv6, and DNS traffic outside the VPN tunnel, "
+                               "including LAN and local direct routing rules.\n\n"
+                               "Blocking stays active even when you disconnect, close, or crash Throne until you "
+                               "explicitly disable Kill Switch. System proxy alone does not provide a system tunnel; "
+                               "enable Tun mode for protected internet access.\n\n"
+                               "If you cannot reopen Throne, restore network access with:\n%1")
+                                .arg(Sys::KillSwitch::EmergencyRecoveryHint()),
+                            QMessageBox::NoButton, this);
+        confirm.setTextFormat(Qt::PlainText);
+        auto *enableBtn = confirm.addButton(tr("Enable Kill Switch"), QMessageBox::AcceptRole);
+        auto *cancelBtn = confirm.addButton(QMessageBox::Cancel);
+        confirm.setDefaultButton(cancelBtn);
+        confirm.setEscapeButton(cancelBtn);
+        confirm.exec();
+        if (confirm.clickedButton() != enableBtn) {
+            return;
+        }
+    }
 
     if (const auto error = Engine::SettingsService::ApplyEdit(snapshot_, proposed, {.interactive = true})) {
         MessageBoxWarning(windowTitle(), SettingsApplyErrorText(*error));

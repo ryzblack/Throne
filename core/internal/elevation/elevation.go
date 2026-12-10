@@ -11,8 +11,10 @@ const EnvTask = "THRONE_ELEVATION_TASK"
 type Mode string
 
 const (
-	ModeCore  Mode = "core"
-	ModeGuard Mode = "guard"
+	ModeCore        Mode = "core"
+	ModeGuard       Mode = "guard"
+	ModeGuardDisarm Mode = "guard-disarm"
+	ModeGuardStatus Mode = "guard-status"
 )
 
 // Attached is what an elevated child took over from its stub.

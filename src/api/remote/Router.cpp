@@ -108,12 +108,14 @@ namespace RemoteApi::RouterImpl {
     }
 
     QString killSwitchName() {
-        if (!Configs::dataManager->settingsRepo->kill_switch) return QStringLiteral("off");
-        switch (Sys::KillSwitch::instance()->state()) {
+        const auto *ks = Sys::KillSwitch::instance();
+        switch (ks->state()) {
             case Sys::KillSwitch::State::Arming: return QStringLiteral("arming");
             case Sys::KillSwitch::State::Armed: return QStringLiteral("armed");
+            case Sys::KillSwitch::State::Disarming: return QStringLiteral("disarming");
             case Sys::KillSwitch::State::Failed: return QStringLiteral("failed");
-            case Sys::KillSwitch::State::Disabled: break;
+            case Sys::KillSwitch::State::Disabled:
+                return ks->osBlockedWhileDisabled() ? QStringLiteral("armed") : QStringLiteral("off");
         }
         return QStringLiteral("off");
     }
@@ -542,6 +544,8 @@ namespace RemoteApi {
             {"system_proxy", settings->spmode_system_proxy},
             {"route", route != nullptr ? QJsonValue(routeJson(*route)) : QJsonValue()},
             {"kill_switch", RouterImpl::killSwitchName()},
+            {"kill_switch_effective", QString::fromLatin1(Sys::KillSwitch::EffectiveStateName(Sys::KillSwitch::instance()->effectiveState()))},
+            {"use_provider_routing", settings->use_provider_routing},
             {"kill_switch_error", RouterImpl::killSwitchName() == QLatin1String("failed") && !Sys::KillSwitch::instance()->failureCode().isEmpty()
                                        ? QJsonValue(Sys::KillSwitch::instance()->failureCode())
                                        : QJsonValue()},

@@ -43,6 +43,7 @@
 #include "include/engine/services/ImportService.h"
 #include "include/engine/services/RouteService.h"
 #include "include/engine/services/SettingsService.h"
+#include "include/global/RunningProfiles.hpp"
 #include "include/ui/mainwindow.h"
 #include "include/ui/setting/RawRouteItem.h"
 #include "include/ui/setting/RouteDnsEditor.h"
@@ -266,6 +267,24 @@ void DialogManageRoutes::syncRouteChecks(QListWidgetItem *changed) {
     for (int i = 0; i < ui->route_profiles->count() && i < chainList.size(); ++i) {
         ui->route_profiles->item(i)->setCheckState(chainList[i] == currentRoute ? Qt::Checked : Qt::Unchecked);
     }
+    refreshProviderRoutingStatus();
+}
+
+void DialogManageRoutes::refreshProviderRoutingStatus() {
+    const bool useProvider = ui->use_provider_routing->isChecked();
+    const QString localName = currentRoute ? currentRoute->name : tr("Default");
+    QString text;
+    if (useProvider) {
+        text = tr("Effective policy: provider routing rules apply when provided by subscriptions or full JSON configs (fallback: \"%1\").")
+                   .arg(localName);
+    } else {
+        text = tr("Effective policy: local Throne routing only (\"%1\"); provider routing rules from subscriptions and JSON configs are ignored, original JSON is preserved.")
+                   .arg(localName);
+    }
+    if (Configs::RunningRouteId() >= 0 && useProvider != snapshot_.use_provider_routing) {
+        text += QLatin1Char(' ') + tr("Reconnect required to apply this change.");
+    }
+    ui->provider_routing_status->setText(text);
 }
 
 void DialogManageRoutes::show_predefined_dns_editor() {
@@ -630,6 +649,9 @@ DialogManageRoutes::DialogManageRoutes(QWidget *parent) : QDialog(parent), ui(ne
     if (currentRoute == nullptr) currentRoute = chainList[0];
 
     // Both strategy pickers must stay on one shared item order.
+    S_LOAD_BOOL(use_provider_routing)
+    refreshProviderRoutingStatus();
+    connect(ui->use_provider_routing, &QCheckBox::toggled, this, [this] { refreshProviderRoutingStatus(); });
     ui->default_domain_strategy->addItems(Configs::DomainStrategy::DomainStrategy);
     ui->domainStrategyCombo->addItems(Configs::DomainStrategy::DomainStrategy);
     ui->local_override->setText(snapshot_.core_box_underlying_dns);
@@ -914,6 +936,7 @@ void DialogManageRoutes::accept() {
     }
 
     Configs::SettingsValues proposed = snapshot_;
+    S_SAVE_BOOL(use_provider_routing)
     proposed.ruleset_mirror = ui->ruleset_mirror->currentIndex();
     S_SAVE_INT_ENABLE(route_auto_update, route_auto_update_enable)
     proposed.resolve_domain_strategy = ui->domainStrategyCombo->currentText();

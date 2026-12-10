@@ -234,13 +234,20 @@ namespace Engine {
     }
 
     void ConnectionManager::onKillSwitchStateChanged() {
-        const auto state = Sys::KillSwitch::instance()->state();
+        auto *killSwitch = Sys::KillSwitch::instance();
+        const auto state = killSwitch->state();
         const bool failed = state == Sys::KillSwitch::State::Failed;
         const bool armed = state == Sys::KillSwitch::State::Armed;
         const bool enteredFailed = failed && !m_killSwitchWasFailed;
         const bool enteredArmed = armed && !m_killSwitchWasArmed;
         m_killSwitchWasFailed = failed;
         m_killSwitchWasArmed = armed;
+
+        if (enteredFailed && !killSwitch->failedForIdentity() && runningSnapshot() != nullptr) {
+            // Protection was lost while a tunnel was running: stop the profile immediately so we never claim Protected.
+            MW_show_log(MainWindowTr::tr("[Kill switch] Protection lost while connected; stopping the running profile."));
+            stop(StopOptions{.crash = false, .block = false, .manual = false, .interactive = false});
+        }
 
         emit statusChanged();
         if (!failed) policy()->killSwitchProblemResolved();

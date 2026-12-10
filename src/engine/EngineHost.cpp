@@ -333,6 +333,7 @@ namespace Engine {
 
         // Must precede the first coreStarted, or a remembered profile would start before the guard is even arming.
         Sys::KillSwitch::instance()->apply();
+        Sys::KillSwitch::instance()->reconcileOnStartup();
 
         if (bootStart) {
             if (bootStart->profileId >= 0) m_connection->setBootStart(StartRequest{bootStart->profileId, false, bootStart->serial});

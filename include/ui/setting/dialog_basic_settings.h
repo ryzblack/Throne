@@ -52,6 +52,8 @@ private:
 
     void refreshUrlSchemeStatus();
 
+    void refreshKillSwitchStatus();
+
     void downloadXrayGeoAsset(const QString &url, const QString &fileName);
 
     void rememberGeoAssetUrl(QComboBox *combo, const QString &url, QStringList &history);

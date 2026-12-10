@@ -15,7 +15,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const tableFlagOwner = 0x2 // NFT_TABLE_F_OWNER
+const (
+	tableFlagOwner      = 0x2 // NFT_TABLE_F_OWNER
+	persistentTableName = "throne-killswitch"
+)
 
 const (
 	ownershipMessage = "the kill switch needs Linux 5.12 or newer (nftables table ownership)"
@@ -23,10 +26,12 @@ const (
 )
 
 type nftBackend struct {
-	conn      *nftables.Conn
-	table     *nftables.Table
-	committed bool
+	conn       *nftables.Conn
+	table      *nftables.Table
+	persistent bool
+	committed  bool
 
+	access   sync.Mutex
 	stop     chan struct{}
 	stopOnce sync.Once
 	workers  sync.WaitGroup
@@ -43,8 +48,13 @@ func newBackend() (backend, error) {
 }
 
 func (b *nftBackend) Arm(cfg *config, events chan<- Event) error {
+	b.persistent = cfg.Persistent
 	if err := b.arm(cfg); err != nil {
-		b.teardown()
+		if b.persistent {
+			b.closeSocket()
+		} else {
+			b.teardown()
+		}
 		return err
 	}
 	if resolvers := lanResolvers("/etc/resolv.conf"); len(resolvers) > 0 {
@@ -86,13 +96,21 @@ func lanResolvers(path string) []netip.Addr {
 }
 
 func (b *nftBackend) arm(cfg *config) error {
-	b.table = &nftables.Table{Name: fmt.Sprintf("throne-guard-%d", os.Getpid()), Family: nftables.TableFamilyINet, Flags: tableFlagOwner}
+	if cfg.Persistent {
+		b.table = &nftables.Table{Name: persistentTableName, Family: nftables.TableFamilyINet}
+	} else {
+		b.table = &nftables.Table{Name: fmt.Sprintf("throne-guard-%d", os.Getpid()), Family: nftables.TableFamilyINet, Flags: tableFlagOwner}
+	}
 	rules, err := newRuleset(b.table, cfg)
 	if err != nil {
 		return newError(CodeInternal, "build the kill switch rules: %w", err)
 	}
-	// The creating socket owns the table: other sockets get EPERM, and the kernel deletes it when this one closes.
-	b.conn, err = nftables.New(nftables.AsLasting())
+	if cfg.Persistent {
+		b.conn, err = nftables.New()
+	} else {
+		// The creating socket owns the table: other sockets get EPERM, and the kernel deletes it when this one closes.
+		b.conn, err = nftables.New(nftables.AsLasting())
+	}
 	if err != nil {
 		return nftablesError("open the nftables socket", err)
 	}
@@ -100,46 +118,55 @@ func (b *nftBackend) arm(cfg *config) error {
 	if _, err = b.conn.ListTablesOfFamily(nftables.TableFamilyINet); err != nil {
 		return nftablesError("list the nftables tables", err)
 	}
-	if err = rules.queue(b.conn); err != nil {
+	if err = rules.queue(b.conn, cfg.Persistent); err != nil {
 		return newError(CodeInternal, "queue the kill switch rules: %w", err)
 	}
 	// Set before Flush: the batch can commit even if reading its acks fails.
 	b.committed = true
 	if err = b.conn.Flush(); err != nil {
-		return installError(err)
+		return installError(err, cfg.Persistent)
 	}
-	table, err := b.conn.ListTableOfFamily(b.table.Name, nftables.TableFamilyINet)
-	if err != nil {
+	if err = b.Verify(); err != nil {
+		if !cfg.Persistent && errors.Is(err, errOwnerMissing) {
+			return newError(CodeUnsupported, ownershipMessage)
+		}
 		return newError(CodeInternal, "read back the kill switch table: %w", err)
 	}
-	if table.Flags&tableFlagOwner == 0 {
-		return newError(CodeUnsupported, ownershipMessage)
-	}
-	log.Printf("guard: nftables table inet %s armed", b.table.Name)
+	log.Printf("guard: nftables table inet %s armed (persistent=%v)", b.table.Name, cfg.Persistent)
 	return nil
 }
 
-func installError(err error) error {
+var errOwnerMissing = errors.New("nftables table ownership flag missing")
+
+func installError(err error, persistent bool) error {
 	if errnoIn(err, unix.EPERM, unix.EACCES) {
 		return newError(CodePrivilege, "install the kill switch rules: %w", err)
 	}
 	log.Printf("guard: install the kill switch rules: %v", err)
-	switch ownerErr := probe(false); {
-	case errnoIn(ownerErr, unix.EOPNOTSUPP, unix.EINVAL):
-		return newError(CodeUnsupported, ownershipMessage)
-	case ownerErr == nil && errnoIn(probe(true), unix.EOPNOTSUPP, unix.ENOENT):
+	if !persistent {
+		switch ownerErr := probe(false, false); {
+		case errnoIn(ownerErr, unix.EOPNOTSUPP, unix.EINVAL):
+			return newError(CodeUnsupported, ownershipMessage)
+		case ownerErr == nil && errnoIn(probe(true, false), unix.EOPNOTSUPP, unix.ENOENT):
+			return newError(CodeUnsupported, labelsMessage)
+		}
+	} else if errnoIn(probe(true, true), unix.EOPNOTSUPP, unix.ENOENT) {
 		return newError(CodeUnsupported, labelsMessage)
 	}
 	return newError(CodeInternal, "install the kill switch rules: %w", err)
 }
 
 // probe uses a socket of its own: a failed batch can leave replies unread on the owner socket.
-func probe(labels bool) error {
+func probe(labels bool, persistent bool) error {
 	conn, err := nftables.New()
 	if err != nil {
 		return err
 	}
-	table := conn.AddTable(&nftables.Table{Name: fmt.Sprintf("throne-guard-%d-probe", os.Getpid()), Family: nftables.TableFamilyINet, Flags: tableFlagOwner})
+	table := &nftables.Table{Name: fmt.Sprintf("throne-guard-%d-probe", os.Getpid()), Family: nftables.TableFamilyINet}
+	if !persistent {
+		table.Flags = tableFlagOwner
+	}
+	table = conn.AddTable(table)
 	if labels {
 		chain := conn.AddChain(&nftables.Chain{Name: "probe", Table: table})
 		conn.AddRule(&nftables.Rule{Table: table, Chain: chain, Exprs: matchLabel()})
@@ -149,7 +176,7 @@ func probe(labels bool) error {
 	return conn.Flush()
 }
 
-func (b *nftBackend) Disarm() {
+func (b *nftBackend) stopWorkers() {
 	b.stopOnce.Do(func() {
 		if b.stop != nil {
 			close(b.stop)
@@ -157,10 +184,33 @@ func (b *nftBackend) Disarm() {
 	})
 	// Flush and a concurrent dump on one socket would read each other's replies.
 	b.workers.Wait()
+}
+
+func (b *nftBackend) Detach() {
+	b.stopWorkers()
+	b.closeSocket()
+}
+
+func (b *nftBackend) Disarm() {
+	b.stopWorkers()
 	b.teardown()
 }
 
+func (b *nftBackend) closeSocket() {
+	b.access.Lock()
+	defer b.access.Unlock()
+	if b.conn == nil {
+		return
+	}
+	if !b.persistent {
+		_ = b.conn.CloseLasting()
+	}
+	b.conn = nil
+}
+
 func (b *nftBackend) teardown() {
+	b.access.Lock()
+	defer b.access.Unlock()
 	if b.conn == nil {
 		return
 	}
@@ -171,49 +221,132 @@ func (b *nftBackend) teardown() {
 		}
 		b.committed = false
 	}
-	_ = b.conn.CloseLasting()
+	if !b.persistent {
+		_ = b.conn.CloseLasting()
+	}
 	b.conn = nil
 }
 
 func (b *nftBackend) watchdog(events chan<- Event) {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
 	failing := false
-	for {
-		select {
-		case <-b.stop:
+	reported := false
+	watchInterfaces(b.stop, 5*time.Second, func() {
+		if reported {
 			return
-		case <-ticker.C:
 		}
-		present, err := b.present()
-		if err != nil {
-			if !failing {
-				log.Printf("guard: nftables check failed: %v", err)
+		err := b.Verify()
+		if err == nil {
+			failing = false
+			return
+		}
+		if errors.Is(err, errTableTampered) {
+			reported = true
+			select {
+			case events <- Event{Fatal: true, Code: CodeTampered, Message: "the kill switch nftables table or drop chains were removed"}:
+			case <-b.stop:
 			}
-			failing = true
-			continue
+			return
 		}
-		failing = false
-		if present {
-			continue
+		if !failing {
+			log.Printf("guard: nftables check failed: %v", err)
 		}
-		select {
-		case events <- Event{Fatal: true, Code: CodeTampered, Message: "the kill switch nftables table was removed"}:
-		case <-b.stop:
-		}
-		return
-	}
+		failing = true
+	})
 }
 
-func (b *nftBackend) present() (bool, error) {
+var errTableTampered = errors.New("kill switch nftables table or chains missing")
+
+func (b *nftBackend) Verify() error {
+	b.access.Lock()
+	defer b.access.Unlock()
+	if b.conn == nil || b.table == nil {
+		return errTableTampered
+	}
 	table, err := b.conn.ListTableOfFamily(b.table.Name, nftables.TableFamilyINet)
 	if errors.Is(err, unix.ENOENT) {
-		return false, nil
+		return errTableTampered
 	}
 	if err != nil {
-		return false, err
+		return err
 	}
-	return table.Flags&tableFlagOwner != 0, nil
+	if !b.persistent && table.Flags&tableFlagOwner == 0 {
+		return errOwnerMissing
+	}
+	chains, err := b.conn.ListChainsOfTableFamily(nftables.TableFamilyINet)
+	if err != nil {
+		return err
+	}
+	hasPost := false
+	hasForward := false
+	for _, c := range chains {
+		if c.Table == nil || c.Table.Name != b.table.Name || c.Policy == nil || *c.Policy != nftables.ChainPolicyDrop {
+			continue
+		}
+		if c.Name == "postrouting" {
+			hasPost = true
+		} else if c.Name == "forward" {
+			hasForward = true
+		}
+	}
+	if !hasPost || !hasForward {
+		return errTableTampered
+	}
+	return nil
+}
+
+func queryPersistentStatus() Status {
+	status := Status{Backend: "nftables"}
+	if os.Geteuid() != 0 {
+		status.Error = "the kill switch needs the core to have root privileges"
+		return status
+	}
+	conn, err := nftables.New()
+	if err != nil {
+		status.Error = err.Error()
+		return status
+	}
+	if _, err = conn.ListTableOfFamily(persistentTableName, nftables.TableFamilyINet); err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return status
+		}
+		status.Error = err.Error()
+		return status
+	}
+	chains, err := conn.ListChainsOfTableFamily(nftables.TableFamilyINet)
+	if err != nil {
+		status.Error = err.Error()
+		return status
+	}
+	hasPost, hasForward := false, false
+	for _, c := range chains {
+		if c.Table == nil || c.Table.Name != persistentTableName || c.Policy == nil || *c.Policy != nftables.ChainPolicyDrop {
+			continue
+		}
+		if c.Name == "postrouting" {
+			hasPost = true
+		} else if c.Name == "forward" {
+			hasForward = true
+		}
+	}
+	status.Armed = hasPost && hasForward
+	status.Persistent = status.Armed
+	return status
+}
+
+func disarmPersistent() error {
+	if os.Geteuid() != 0 {
+		return newError(CodePrivilege, "the kill switch needs the core to have root privileges")
+	}
+	conn, err := nftables.New()
+	if err != nil {
+		return nftablesError("open the nftables socket", err)
+	}
+	conn.DelTable(&nftables.Table{Name: persistentTableName, Family: nftables.TableFamilyINet})
+	if err := conn.Flush(); err != nil && !errors.Is(err, unix.ENOENT) {
+		return nftablesError("delete the kill switch table", err)
+	}
+	log.Printf("guard: nftables table inet %s disarmed", persistentTableName)
+	return nil
 }
 
 func nftablesError(op string, err error) error {

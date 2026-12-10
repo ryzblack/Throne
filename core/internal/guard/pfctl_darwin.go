@@ -7,7 +7,11 @@ import (
 )
 
 // /etc/pf.conf evaluates the com.apple/* children in name order: "000." runs before Apple's and the bridge's.
-const pfAnchorPrefix = pfctl.RootAnchor + "/000.throne-guard."
+const (
+	pfAnchorPrefix     = pfctl.RootAnchor + "/000.throne-guard."
+	pfPersistentAnchor = pfctl.RootAnchor + "/000.throne-killswitch"
+	pfPersistentToken  = "/var/run/throne-killswitch.token"
+)
 
 var pfAnchorIDPattern = regexp.MustCompile(`^[0-9a-f]{8}$`)
 

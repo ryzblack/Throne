@@ -171,6 +171,7 @@ namespace Configs::SettingsSchema {
                 {"windows_set_admin", &SettingsValues::windows_set_admin, Host},
                 {"shortcuts", shortcuts, Host, UiShortcuts},
                 {"current_route_id", &SettingsValues::current_route_id, Portable, RestartRouting},
+                {"use_provider_routing", &SettingsValues::use_provider_routing, Portable, RestartRouting | RestartProfile},
                 {"route_auto_update", &SettingsValues::route_auto_update, Portable, Periodic},
                 {"route_auto_update_last", &SettingsValues::route_auto_update_last},
                 {"remote_dns", &SettingsValues::remote_dns, Portable, RestartRouting},

@@ -135,10 +135,11 @@ namespace Engine {
         resolved.profileId = ent->id;
 
         auto *killSwitch = Sys::KillSwitch::instance();
-        if (killSwitch->state() == Sys::KillSwitch::State::Arming) {
-            // Only the latest request survives, so repeated clicks while arming start one profile.
+        if (killSwitch->state() == Sys::KillSwitch::State::Arming
+            || killSwitch->state() == Sys::KillSwitch::State::Disarming) {
+            // Only the latest request survives, so repeated clicks while arming/disarming start one profile.
             supersedePending(m_pending.killSwitch, resolved);
-            // One callback per Arming wait: a user stop can empty the slot while it is registered.
+            // One callback per settle wait: a user stop can empty the slot while it is registered.
             if (!std::exchange(m_killSwitchWaiting, true)) {
                 killSwitch->whenSettled(this, [this](bool) {
                     m_killSwitchWaiting = false;
@@ -148,7 +149,10 @@ namespace Engine {
             return;
         }
         if (!killSwitch->allowsStart()) {
-            if (killSwitch->failedForIdentity()) {
+            if (killSwitch->osBlockedWhileDisabled()) {
+                MW_show_log(MainWindowTr::tr("[Kill switch] Not starting %1: persistent Kill Switch firewall rules are still active in the OS; disable or disarm Kill Switch first.")
+                                .arg(ent->outbound->DisplayTypeAndName()));
+            } else if (killSwitch->failedForIdentity()) {
                 MW_show_log(QStringLiteral("[Kill switch] Not starting %1: profiles are refused while the core cannot adopt the "
                                            "kill-switch group (the kill switch keeps blocking).")
                                 .arg(ent->outbound->DisplayTypeAndName()));

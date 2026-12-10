@@ -1,5 +1,6 @@
 // Package guard is the kill switch: a privileged process the GUI spawns with --guard that blocks every
-// packet not sent by Throne or routed into its tun, for exactly as long as the GUI keeps its stdin open.
+// packet not sent by Throne or routed into its tun. In persistent (strict) mode, rules survive GUI exit,
+// crash, and disconnect until explicitly disarmed via stdin "DISARM" or --guard-disarm.
 package guard
 
 import (
@@ -7,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/netip"
 	"os"
@@ -53,6 +53,8 @@ type Config struct {
 	APIPort uint16 `json:"api_port"`
 	// KeepStates skips macOS's global pf state flush; set only when replacing a READY guard whose anchor stays loaded meanwhile.
 	KeepStates bool `json:"keep_states"`
+	// Persistent keeps OS firewall rules installed across GUI exit, crash, and disconnect until explicit DISARM / --guard-disarm.
+	Persistent bool `json:"persistent"`
 }
 
 type config struct {
@@ -63,9 +65,18 @@ type config struct {
 	BridgeName  string
 	APIPort     uint16
 	KeepStates  bool
+	Persistent  bool
 }
 
-// Event is a runtime report from a backend; a Fatal one makes the guard disarm and exit.
+// Status reports the confirmed OS firewall state for --guard-status.
+type Status struct {
+	Armed      bool   `json:"armed"`
+	Persistent bool   `json:"persistent"`
+	Backend    string `json:"backend"`
+	Error      string `json:"error,omitempty"`
+}
+
+// Event is a runtime report from a backend; a Fatal one makes the guard report FAIL and exit.
 type Event struct {
 	Fatal   bool
 	Code    string
@@ -75,8 +86,12 @@ type Event struct {
 type backend interface {
 	// Arm installs the whole ruleset atomically and returns only once it is enforced; on error nothing stays installed.
 	Arm(cfg *config, events chan<- Event) error
+	// Detach stops monitoring and closes handles without removing persistent OS firewall rules.
+	Detach()
 	// Disarm removes everything Arm installed; it must be safe to call more than once and after a failed Arm.
 	Disarm()
+	// Verify synchronously confirms that the OS firewall rules are still installed and active.
+	Verify() error
 }
 
 type Error struct {
@@ -130,7 +145,14 @@ func parseConfig(line string) (*config, error) {
 	if len(raw.BridgeName) > 12 || !interfaceNamePattern.MatchString(raw.BridgeName) {
 		return nil, newError(CodeConfig, "invalid bridge name %q", raw.BridgeName)
 	}
-	cfg := &config{AllowLAN: raw.AllowLAN, TunName: raw.TunName, BridgeName: raw.BridgeName, APIPort: raw.APIPort, KeepStates: raw.KeepStates}
+	cfg := &config{
+		AllowLAN:   raw.AllowLAN,
+		TunName:    raw.TunName,
+		BridgeName: raw.BridgeName,
+		APIPort:    raw.APIPort,
+		KeepStates: raw.KeepStates,
+		Persistent: raw.Persistent,
+	}
 	for _, cidr := range raw.TunCIDRs {
 		if strings.TrimSpace(cidr) == "" {
 			continue
@@ -185,8 +207,36 @@ func PermitExecutable(path string) {
 	permittedExecutables = append(permittedExecutables, path)
 }
 
-// Run never returns. Stdout carries READY, ERROR <code> <message>, WARN <message> and FAIL <code> <message> lines.
-// The guard disarms once its parent or any of alsoWatch exits.
+// RunDisarm explicitly removes Throne's persistent OS firewall rules and never returns.
+func RunDisarm() {
+	signal.Ignore(syscall.SIGPIPE)
+	log.SetOutput(os.Stderr)
+	out := &reporter{}
+	if err := disarmPersistent(); err != nil {
+		out.line("ERROR", errorCode(err), err.Error())
+		os.Exit(1)
+	}
+	out.line("DISARMED")
+	os.Exit(0)
+}
+
+// RunStatus prints confirmed OS firewall status as a single JSON line and never returns.
+func RunStatus() {
+	signal.Ignore(syscall.SIGPIPE)
+	log.SetOutput(os.Stderr)
+	status := queryPersistentStatus()
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(status); err != nil {
+		fmt.Fprintf(os.Stderr, "guard status: %v\n", err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// Run never returns. Stdout carries READY, DISARMED, VERIFIED, ERROR <code> <message>, WARN <message> and FAIL <code> <message> lines.
+// In non-persistent mode, the guard disarms once its parent or any of alsoWatch exits.
+// In persistent mode, parent/stdin exit detaches while keeping OS firewall rules armed; only stdin "DISARM" removes rules.
 func Run(parentPID int, alsoWatch ...int) {
 	signal.Ignore(syscall.SIGPIPE)
 	log.SetOutput(os.Stderr)
@@ -196,10 +246,15 @@ func Run(parentPID int, alsoWatch ...int) {
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 
 	var active backend
+	persistent := false
 	defer func() {
 		if r := recover(); r != nil {
 			if active != nil {
-				active.Disarm()
+				if persistent {
+					active.Detach()
+				} else {
+					active.Disarm()
+				}
 			}
 			fmt.Fprintf(os.Stderr, "guard panicked: %v\n%s\n", r, debug.Stack())
 			os.Exit(2)
@@ -212,6 +267,7 @@ func Run(parentPID int, alsoWatch ...int) {
 		out.line("ERROR", errorCode(err), err.Error())
 		os.Exit(1)
 	}
+	persistent = cfg.Persistent
 
 	events := make(chan Event, 16)
 	active, err = newBackend()
@@ -220,7 +276,11 @@ func Run(parentPID int, alsoWatch ...int) {
 	}
 	if err != nil {
 		if active != nil {
-			active.Disarm()
+			if persistent {
+				active.Detach()
+			} else {
+				active.Disarm()
+			}
 		}
 		out.line("ERROR", errorCode(err), err.Error())
 		os.Exit(1)
@@ -228,9 +288,22 @@ func Run(parentPID int, alsoWatch ...int) {
 	out.line("READY")
 
 	done := make(chan string, 4+len(alsoWatch))
+	cmds := make(chan string, 4)
 	go func() {
-		_, _ = io.Copy(io.Discard, reader)
-		done <- "stdin closed"
+		for {
+			line, readErr := reader.ReadString('\n')
+			cmd := strings.TrimSpace(line)
+			if cmd != "" {
+				cmds <- cmd
+				if cmd == "DISARM" {
+					return
+				}
+			}
+			if readErr != nil {
+				done <- "stdin closed"
+				return
+			}
+		}
 	}()
 	go watchParent(parentPID, done)
 	for _, pid := range alsoWatch {
@@ -241,13 +314,43 @@ func Run(parentPID int, alsoWatch ...int) {
 
 	for {
 		select {
+		case cmd := <-cmds:
+			switch cmd {
+			case "DISARM":
+				log.Printf("guard: explicit disarm requested")
+				active.Disarm()
+				out.line("DISARMED")
+				os.Exit(0)
+			case "VERIFY":
+				if verifyErr := active.Verify(); verifyErr != nil {
+					log.Printf("guard: verify failed: %v", verifyErr)
+					out.line("FAIL", CodeTampered, verifyErr.Error())
+					if persistent {
+						active.Detach()
+					} else {
+						active.Disarm()
+					}
+					os.Exit(3)
+				}
+				out.line("VERIFIED")
+			}
 		case reason := <-done:
-			log.Printf("guard: %s, disarming", reason)
-			active.Disarm()
+			if persistent {
+				log.Printf("guard: %s, detaching (persistent rules kept active)", reason)
+				active.Detach()
+			} else {
+				log.Printf("guard: %s, disarming", reason)
+				active.Disarm()
+			}
 			os.Exit(0)
 		case received := <-signals:
-			log.Printf("guard: %v, disarming", received)
-			active.Disarm()
+			if persistent {
+				log.Printf("guard: %v, detaching (persistent rules kept active)", received)
+				active.Detach()
+			} else {
+				log.Printf("guard: %v, disarming", received)
+				active.Disarm()
+			}
 			os.Exit(0)
 		case event := <-events:
 			if !event.Fatal {
@@ -255,7 +358,11 @@ func Run(parentPID int, alsoWatch ...int) {
 				continue
 			}
 			out.line("FAIL", event.Code, event.Message)
-			active.Disarm()
+			if persistent {
+				active.Detach()
+			} else {
+				active.Disarm()
+			}
 			os.Exit(3)
 		}
 	}
@@ -330,7 +437,7 @@ func goSafe(events chan<- Event, fn func()) {
 	}()
 }
 
-// watchInterfaces calls onChange after every interface or route change, and every interval as a fallback.
+// watchInterfaces calls onChange after every interface/route change, wall-clock sleep/wake jump, and every interval.
 func watchInterfaces(stop <-chan struct{}, interval time.Duration, onChange func()) {
 	trigger := make(chan struct{}, 1)
 	notify := func() {
@@ -350,13 +457,20 @@ func watchInterfaces(stop <-chan struct{}, interval time.Duration, onChange func
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	lastWall := time.Now().Round(0)
 	for {
 		select {
 		case <-stop:
 			return
 		case <-trigger:
+			lastWall = time.Now().Round(0)
 			onChange()
 		case <-ticker.C:
+			nowWall := time.Now().Round(0)
+			if jump := nowWall.Sub(lastWall); jump > 2*interval || jump < -interval {
+				log.Printf("guard: wall-clock jump detected (%v), re-verifying kill switch state", jump)
+			}
+			lastWall = nowWall
 			onChange()
 		}
 	}

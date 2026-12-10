@@ -332,7 +332,10 @@ namespace RouteUpdate {
                     Engine::EngineEvents::GroupsChanged();
                 }
                 MW_show_log(QObject::tr("[Routing] %1: created the routing profile \"%2\" from the subscription (%3)").arg(group->name, created->name, counts));
-                if (Configs::RunningRouteId() >= 0 && startedInGroup(gid) && Configs::RouteIdFor(gid) != Configs::RunningRouteId()) armRoutingRestart();
+                if (Configs::dataManager->settingsRepo->use_provider_routing
+                    && Configs::RunningRouteId() >= 0 && startedInGroup(gid) && Configs::RouteIdFor(gid) != Configs::RunningRouteId()) {
+                    armRoutingRestart();
+                }
                 return;
             }
 
@@ -342,7 +345,7 @@ namespace RouteUpdate {
             routes->Save(updated);
             Engine::EngineEvents::RoutesChanged();
             MW_show_log(QObject::tr("[Routing] %1: updated the routing profile \"%2\" from the subscription (%3)").arg(group->name, updated->name, counts));
-            if (updated->id == Configs::RunningRouteId()) armRoutingRestart();
+            if (Configs::dataManager->settingsRepo->use_provider_routing && updated->id == Configs::RunningRouteId()) armRoutingRestart();
         });
     }
 

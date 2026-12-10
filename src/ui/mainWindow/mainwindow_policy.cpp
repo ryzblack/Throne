@@ -111,23 +111,36 @@ void MainWindow::geoAssetDownloadFinished(const QString &error) {
 
 void MainWindow::killSwitchProblem() {
     auto *killSwitch = Sys::KillSwitch::instance();
-    if (killSwitch->state() != Sys::KillSwitch::State::Failed) return;
+    const bool orphaned = killSwitch->osBlockedWhileDisabled() && killSwitch->state() == Sys::KillSwitch::State::Disabled;
+    if (killSwitch->state() != Sys::KillSwitch::State::Failed && !orphaned) return;
     const bool privilege = killSwitch->failedForPrivileges();
     const bool identity = killSwitch->failedForIdentity();
     if (m_killSwitchDialog) {
-        if (m_killSwitchDialog->property("privilege").toBool() == privilege && m_killSwitchDialog->property("identity").toBool() == identity) {
-            m_killSwitchDialog->setText(killSwitch->failureText());
+        if (m_killSwitchDialog->property("privilege").toBool() == privilege
+            && m_killSwitchDialog->property("identity").toBool() == identity
+            && m_killSwitchDialog->property("orphaned").toBool() == orphaned) {
+            m_killSwitchDialog->setText(orphaned
+                ? tr("Persistent Kill Switch firewall rules from a previous session are still blocking traffic, "
+                     "while the Kill Switch setting is off. Disable Kill Switch to remove those rules, or recover manually:\n%1")
+                      .arg(Sys::KillSwitch::EmergencyRecoveryHint())
+                : killSwitch->failureText());
             return;
         }
         m_killSwitchDialog->close();
     }
 
-    auto *box = new QMessageBox(QMessageBox::Warning, identity ? tr("Kill switch is blocking traffic") : tr("Kill switch is not active"),
-                                killSwitch->failureText(), QMessageBox::NoButton, this);
+    const QString title = (identity || orphaned) ? tr("Kill switch is blocking traffic") : tr("Kill switch is not active");
+    const QString body = orphaned
+        ? tr("Persistent Kill Switch firewall rules from a previous session are still blocking traffic, "
+             "while the Kill Switch setting is off. Disable Kill Switch to remove those rules, or recover manually:\n%1")
+              .arg(Sys::KillSwitch::EmergencyRecoveryHint())
+        : killSwitch->failureText();
+    auto *box = new QMessageBox(QMessageBox::Warning, title, body, QMessageBox::NoButton, this);
     box->setTextFormat(Qt::PlainText);
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->setProperty("privilege", privilege);
     box->setProperty("identity", identity);
+    box->setProperty("orphaned", orphaned);
     // The guard still blocks and the core cannot join its group: neither a retry nor more privileges changes that.
     QPushButton *fix = nullptr;
 #ifdef Q_OS_WIN
@@ -136,7 +149,7 @@ void MainWindow::killSwitchProblem() {
 #else
     const bool restartElevated = false;
 #endif
-    if (!identity) {
+    if (!identity && !orphaned) {
         fix = box->addButton(!privilege ? tr("Retry") : restartElevated ? tr("Restart as administrator") : tr("Grant privileges"),
                              QMessageBox::AcceptRole);
     }

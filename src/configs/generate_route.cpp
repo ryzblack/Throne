@@ -1,5 +1,6 @@
 #include "include/configs/generate.h"
 #include "include/configs/generate_internal.h"
+#include "include/configs/ProviderRouting.h"
 #include "include/api/RPC.h"
 #include "include/configs/AutoSelectorPlan.h"
 #include "include/configs/common/ResolverSource.h"
@@ -220,7 +221,10 @@ namespace Configs {
 
                 QJsonArray routeExcludeAddrs;
                 QStringList excludedRanges;
-                if (!settings.disable_private_range_bypass) {
+                if (settings.kill_switch) {
+                    // Strict Kill Switch keeps loopback local while refusing LAN/private range bypasses.
+                    routeExcludeAddrs = {"127.0.0.0/8"};
+                } else if (!settings.disable_private_range_bypass) {
                     routeExcludeAddrs = {"127.0.0.0/8", "255.255.255.255/32"};
                     if (!tun.privateRangesAsRuleSet) excludedRanges = tun.bypassedPrivateRanges;
                 }
@@ -317,7 +321,8 @@ namespace Configs {
                 ctx.error = "Routing profile does not exist, try resetting the routing profile in Routing Settings";
                 return;
             }
-            routeChain = std::make_shared<RouteProfile>(*routeChain);
+            routeChain = ProviderRouting::EffectiveRouteProfile(routeChain, settings.use_provider_routing, settings.kill_switch, &ctx.error);
+            if (routeChain == nullptr) return;
             const auto &routeDeps = ctx.prerequisites.routing;
 
             QJsonObject rawRouteObj;

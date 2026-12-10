@@ -197,6 +197,7 @@ set(PROJECT_SOURCES
 
         include/sys/KillSwitch.hpp
         src/sys/KillSwitch.cpp
+        src/sys/KillSwitchState.cpp
 
         include/sys/ProcessMetrics.hpp
         src/sys/ProcessMetrics.cpp
@@ -646,6 +647,8 @@ set(PROJECT_SOURCES
         include/configs/RuleSetMirror.h
         include/configs/Warp.h
         include/configs/generate_internal.h
+        include/configs/ProviderRouting.h
+        src/configs/ProviderRouting.cpp
         src/configs/generate.cpp
         src/configs/generate_profiles.cpp
         src/configs/generate_plan.cpp

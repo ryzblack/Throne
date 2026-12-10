@@ -1,5 +1,6 @@
 #include "include/configs/generate.h"
 #include "include/configs/generate_internal.h"
+#include "include/configs/ProviderRouting.h"
 #include "include/api/RPC.h"
 #include "include/configs/AutoSelectorPlan.h"
 #include "include/configs/common/ResolverSource.h"
@@ -53,11 +54,12 @@ namespace Configs {
         void buildNTPSection(BuildContext &ctx) {
             const auto &settings = *dataManager->settingsRepo;
             if (!settings.enable_ntp) return;
+            const bool ntpProxy = ctx.policy.ntpViaProxy && (settings.ntp_outbound == tags::proxy || settings.kill_switch);
             QJsonObject ntp{
                 {"enabled", true},
                 {"server", settings.ntp_server_address},
                 {"server_port", settings.ntp_server_port},
-                {"detour", (settings.ntp_outbound == tags::proxy && ctx.policy.ntpViaProxy) ? tags::proxy : tags::direct},
+                {"detour", ntpProxy ? tags::proxy : tags::direct},
             };
             // The core refuses an empty or malformed interval; without one it uses 30m.
             if (const auto interval = settings.ntp_interval.trimmed(); IsValidDuration(interval)) ntp["interval"] = interval;
@@ -171,9 +173,22 @@ namespace Configs {
                 res->error = "Corrupted data, needed custom ent, got nullptr";
                 return res;
             }
-            if (custom->type == Custom::CustomFullConfig)
+            if (custom->type == Custom::CustomFullConfig && dataManager->settingsRepo->use_provider_routing)
             {
-                res->coreConfig = custom->Build().object;
+                auto coreConfig = custom->Build().object;
+                if (coreConfig.isEmpty()) {
+                    res->error = "Custom full config is not valid JSON";
+                    return res;
+                }
+                if (dataManager->settingsRepo->kill_switch) {
+                    const auto enforced = ProviderRouting::EnforceKillSwitchOnSingBoxFullConfig(coreConfig);
+                    if (!enforced.error.isEmpty()) {
+                        res->error = enforced.error;
+                        return res;
+                    }
+                    coreConfig = enforced.config;
+                }
+                res->coreConfig = coreConfig;
                 // macOS points the system DNS at the TUN address once the core starts; a custom config
                 // brings its own tun inbound, so read the address from there like the generated one.
                 for (const auto item : res->coreConfig["inbounds"].toArray()) {
@@ -342,6 +357,21 @@ namespace Configs {
             if (custom->type == Custom::CustomFullConfig)
             {
                 conf = QString2QJsonObject(custom->config);
+                if (conf.isEmpty()) {
+                    MW_show_log("Custom full config is not valid JSON");
+                    return false;
+                }
+                if (!dataManager->settingsRepo->use_provider_routing) {
+                    const auto graph = ProviderRouting::ExtractSingBoxProxyGraph(
+                        conf, QString::fromLatin1(tags::proxy), QStringLiteral("provider-ob"), QJsonObject{});
+                    if (!graph.error.isEmpty()) {
+                        MW_show_log("Invalid custom full config " + ent->outbound->name + ": " + graph.error);
+                        return false;
+                    }
+                    conf = QJsonObject{};
+                    if (!graph.outbounds.isEmpty()) conf.insert(QStringLiteral("outbounds"), graph.outbounds);
+                    if (!graph.endpoints.isEmpty()) conf.insert(QStringLiteral("endpoints"), graph.endpoints);
+                }
                 fullConf = true;
             }
             if (custom->type == Custom::CustomXrayFullConfig)
@@ -350,6 +380,15 @@ namespace Configs {
                 if (xrayConf.isEmpty()) {
                     MW_show_log("Custom Xray full config is not valid JSON");
                     return false;
+                }
+                if (!dataManager->settingsRepo->use_provider_routing) {
+                    const auto filtered = ProviderRouting::FilterXrayFullConfig(
+                        xrayConf, QString::fromLatin1(tags::xrayFullConfigIn), false, dataManager->settingsRepo->kill_switch);
+                    if (!filtered.error.isEmpty()) {
+                        MW_show_log("Invalid Xray ent " + ent->outbound->name + ": " + filtered.error);
+                        return false;
+                    }
+                    xrayConf = filtered.config;
                 }
                 // Throne never runs these; it prepends its own bridge inbound instead.
                 xrayConf.remove("inbounds");

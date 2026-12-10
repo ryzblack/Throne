@@ -25,6 +25,41 @@
       </attribute>
       <layout class="QVBoxLayout" name="routing_page_layout">
        <item>
+        <widget class="QGroupBox" name="provider_routing_box">
+         <property name="title">
+          <string>Provider Routing</string>
+         </property>
+         <layout class="QVBoxLayout" name="provider_routing_layout">
+          <item>
+           <widget class="QCheckBox" name="use_provider_routing">
+            <property name="toolTip">
+             <string>Apply routing rules shipped by subscription providers and provider full JSON configs. When unchecked, Throne ignores provider routing rules and uses your local routing profile without modifying the original JSON or breaking subscription updates.</string>
+            </property>
+            <property name="text">
+             <string>Use provider routing</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="provider_routing_status">
+            <property name="text">
+             <string/>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+            <property name="colorRole" stdset="0">
+             <string>muted</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <widget class="QGroupBox" name="domain_strategy_box">
          <property name="title">
           <string>Domain Strategy</string>

@@ -263,6 +263,7 @@ namespace Engine::SettingsRegistryImpl {
             list << boolKey(QStringLiteral("sub_respect_server_interval"), &Settings::sub_respect_server_interval);
             list << autoUpdateKey(QStringLiteral("route_auto_update"), &Settings::route_auto_update, 1440);
             list << boolKey(QStringLiteral("kill_switch"), &Settings::kill_switch);
+            list << boolKey(QStringLiteral("use_provider_routing"), &Settings::use_provider_routing);
             list << boolKey(QStringLiteral("tun_strict_route"), &Settings::vpn_strict_route);
 #ifdef Q_OS_LINUX
             list << boolKey(QStringLiteral("tun_auto_redirect"), &Settings::vpn_auto_redirect);

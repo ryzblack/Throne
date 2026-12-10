@@ -129,6 +129,9 @@ fi
 
 %preun
 if [ "\$1" -eq 0 ]; then
+    if [ -x /opt/Throne/ThroneCore ]; then
+        /opt/Throne/ThroneCore --guard-disarm >/dev/null 2>&1 || true
+    fi
     if [ -d /run/systemd/system ]; then
         systemctl stop throne-web.service throne.service >/dev/null 2>&1 || :
     fi

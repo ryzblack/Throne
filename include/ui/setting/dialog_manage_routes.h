@@ -48,6 +48,8 @@ private:
 
     void syncRouteChecks(QListWidgetItem *changed);
 
+    void refreshProviderRoutingStatus();
+
     void applyImportedProfile(const std::shared_ptr<Configs::RouteProfile>& profile, bool wasOldArray);
 
     bool tryImportRemoteRoutesLink(const QString& text);

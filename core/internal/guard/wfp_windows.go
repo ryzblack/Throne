@@ -57,6 +57,10 @@ const (
 	fwpConditionFlagIsLoopback = 0x1
 	fwpmSessionFlagDynamic     = 0x1
 	rpcCAuthnWinNT             = 10
+
+	fwpErrProviderNotFound = windows.Errno(0x80320005)
+	fwpErrSublayerNotFound = windows.Errno(0x80320007)
+	fwpErrAlreadyExists    = windows.Errno(0x80320009)
 )
 
 type fwpByteBlob struct {
@@ -153,13 +157,19 @@ var (
 	procFwpmTransactionBegin0     = modfwpuclnt.NewProc("FwpmTransactionBegin0")
 	procFwpmTransactionCommit0    = modfwpuclnt.NewProc("FwpmTransactionCommit0")
 	procFwpmTransactionAbort0     = modfwpuclnt.NewProc("FwpmTransactionAbort0")
-	procFwpmProviderAdd0          = modfwpuclnt.NewProc("FwpmProviderAdd0")
-	procFwpmSubLayerAdd0          = modfwpuclnt.NewProc("FwpmSubLayerAdd0")
-	procFwpmFilterAdd0            = modfwpuclnt.NewProc("FwpmFilterAdd0")
-	procFwpmFilterDeleteById0     = modfwpuclnt.NewProc("FwpmFilterDeleteById0")
-	procFwpmFilterGetById0        = modfwpuclnt.NewProc("FwpmFilterGetById0")
-	procFwpmFreeMemory0           = modfwpuclnt.NewProc("FwpmFreeMemory0")
-	procFwpmGetAppIdFromFileName0 = modfwpuclnt.NewProc("FwpmGetAppIdFromFileName0")
+	procFwpmProviderAdd0             = modfwpuclnt.NewProc("FwpmProviderAdd0")
+	procFwpmProviderDeleteByKey0     = modfwpuclnt.NewProc("FwpmProviderDeleteByKey0")
+	procFwpmSubLayerAdd0             = modfwpuclnt.NewProc("FwpmSubLayerAdd0")
+	procFwpmSubLayerDeleteByKey0     = modfwpuclnt.NewProc("FwpmSubLayerDeleteByKey0")
+	procFwpmSubLayerGetByKey0        = modfwpuclnt.NewProc("FwpmSubLayerGetByKey0")
+	procFwpmFilterAdd0               = modfwpuclnt.NewProc("FwpmFilterAdd0")
+	procFwpmFilterDeleteById0        = modfwpuclnt.NewProc("FwpmFilterDeleteById0")
+	procFwpmFilterGetById0           = modfwpuclnt.NewProc("FwpmFilterGetById0")
+	procFwpmFilterCreateEnumHandle0  = modfwpuclnt.NewProc("FwpmFilterCreateEnumHandle0")
+	procFwpmFilterEnum0              = modfwpuclnt.NewProc("FwpmFilterEnum0")
+	procFwpmFilterDestroyEnumHandle0 = modfwpuclnt.NewProc("FwpmFilterDestroyEnumHandle0")
+	procFwpmFreeMemory0              = modfwpuclnt.NewProc("FwpmFreeMemory0")
+	procFwpmGetAppIdFromFileName0    = modfwpuclnt.NewProc("FwpmGetAppIdFromFileName0")
 )
 
 // WFP returns its error code rather than setting the thread's last error.
@@ -200,8 +210,38 @@ func fwpmProviderAdd0(engine uintptr, provider *fwpmProvider0) error {
 	return wfpError(r1)
 }
 
+func fwpmProviderDeleteByKey0(engine uintptr, key *windows.GUID) error {
+	r1, _, _ := syscall.SyscallN(procFwpmProviderDeleteByKey0.Addr(), engine, uintptr(unsafe.Pointer(key)))
+	return wfpError(r1)
+}
+
 func fwpmSubLayerAdd0(engine uintptr, sublayer *fwpmSublayer0) error {
 	r1, _, _ := syscall.SyscallN(procFwpmSubLayerAdd0.Addr(), engine, uintptr(unsafe.Pointer(sublayer)), 0)
+	return wfpError(r1)
+}
+
+func fwpmSubLayerDeleteByKey0(engine uintptr, key *windows.GUID) error {
+	r1, _, _ := syscall.SyscallN(procFwpmSubLayerDeleteByKey0.Addr(), engine, uintptr(unsafe.Pointer(key)))
+	return wfpError(r1)
+}
+
+func fwpmSubLayerGetByKey0(engine uintptr, key *windows.GUID, sublayer **fwpmSublayer0) error {
+	r1, _, _ := syscall.SyscallN(procFwpmSubLayerGetByKey0.Addr(), engine, uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(sublayer)))
+	return wfpError(r1)
+}
+
+func fwpmFilterCreateEnumHandle0(engine uintptr, enumHandle *uintptr) error {
+	r1, _, _ := syscall.SyscallN(procFwpmFilterCreateEnumHandle0.Addr(), engine, 0, uintptr(unsafe.Pointer(enumHandle)))
+	return wfpError(r1)
+}
+
+func fwpmFilterEnum0(engine uintptr, enumHandle uintptr, numEntriesRequested uint32, entries ***fwpmFilter0, numEntriesReturned *uint32) error {
+	r1, _, _ := syscall.SyscallN(procFwpmFilterEnum0.Addr(), engine, enumHandle, uintptr(numEntriesRequested), uintptr(unsafe.Pointer(entries)), uintptr(unsafe.Pointer(numEntriesReturned)))
+	return wfpError(r1)
+}
+
+func fwpmFilterDestroyEnumHandle0(engine uintptr, enumHandle uintptr) error {
+	r1, _, _ := syscall.SyscallN(procFwpmFilterDestroyEnumHandle0.Addr(), engine, enumHandle)
 	return wfpError(r1)
 }
 

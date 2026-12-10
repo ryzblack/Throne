@@ -84,8 +84,16 @@ func newRuleset(table *nftables.Table, cfg *config) (*nftRuleset, error) {
 	return r, nil
 }
 
-func (r *nftRuleset) queue(conn *nftables.Conn) error {
-	conn.CreateTable(r.table)
+func (r *nftRuleset) queue(conn *nftables.Conn, replace bool) error {
+	if replace {
+		// Atomic nftables table swap: AddTable guarantees existence, DelTable clears old sets/chains/rules,
+		// and AddTable recreates the table inside one kernel transaction with zero unguarded gap.
+		conn.AddTable(r.table)
+		conn.DelTable(r.table)
+		conn.AddTable(r.table)
+	} else {
+		conn.CreateTable(r.table)
+	}
 	for i, set := range r.sets {
 		if err := conn.AddSet(set, r.elems[i]); err != nil {
 			return err

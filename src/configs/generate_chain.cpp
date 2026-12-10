@@ -1,5 +1,6 @@
 #include "include/configs/generate.h"
 #include "include/configs/generate_internal.h"
+#include "include/configs/ProviderRouting.h"
 #include "include/api/RPC.h"
 #include "include/configs/AutoSelectorPlan.h"
 #include "include/configs/common/Protocols.h"
@@ -383,28 +384,41 @@ namespace Configs {
                 out.bridges.append({Bridge::Kind::XrayFullConfig, bridge, {}});
                 fullConfigBridge = bridge;
 
+                const auto &settings = *dataManager->settingsRepo;
+                const bool useProviderRouting = settings.use_provider_routing;
+                const bool strictKillSwitch = settings.kill_switch;
+
                 auto bridgeInbound = xraySocksInbound(tags::xrayFullConfigIn, bridge);
                 bridgeInbound["sniffing"] = QJsonObject{
                     {"enabled", true},
                     {"destOverride", QJsonArray{"http", "tls", "quic"}},
                     {"routeOnly", false}
                 };
-                // The bridge takes the place of the listener other clients feed, so the config's routing applies to it
-                // unchanged; it must run before the inbounds are dropped.
+                // Only take over the provider's client listener when provider routing is enabled.
                 const auto userInbounds = userXrayConfig.value("inbounds").toArray();
-                const auto listenerAt = XrayClientListenerIndex(userInbounds);
+                const auto listenerAt = useProviderRouting ? XrayClientListenerIndex(userInbounds) : -1;
                 if (listenerAt >= 0) TakeOverXrayListener(bridgeInbound, userInbounds[listenerAt].toObject());
+                const QString effectiveBridgeTag = bridgeInbound.value("tag").toString(QString::fromLatin1(tags::xrayFullConfigIn));
+                if (!useProviderRouting || strictKillSwitch) {
+                    const auto filtered = ProviderRouting::FilterXrayFullConfig(
+                        userXrayConfig, effectiveBridgeTag, useProviderRouting, strictKillSwitch);
+                    if (!filtered.error.isEmpty()) {
+                        out.error = filtered.error;
+                        return out;
+                    }
+                    userXrayConfig = filtered.config;
+                }
                 if (req.sideXrayInstance) {
                     // Only what clashes with another instance goes; routing, balancers and observatories stay.
                     static const QSet<QString> isolated = {"inbounds", "api", "metrics", "reverse", "env", "geodata"};
                     for (const auto &key : userXrayConfig.keys())
                         if (isolated.contains(key.toLower())) userXrayConfig.remove(key);
                 }
-                auto inbounds = ctx.policy.listeners ? userXrayConfig["inbounds"].toArray() : QJsonArray();
+                auto inbounds = (ctx.policy.listeners && useProviderRouting) ? userXrayConfig["inbounds"].toArray() : QJsonArray();
                 if (listenerAt >= 0 && listenerAt < inbounds.size()) inbounds.removeAt(listenerAt);
                 inbounds.prepend(bridgeInbound);
                 userXrayConfig["inbounds"] = inbounds;
-                if (dataManager->settingsRepo->xray_use_system_ca) {
+                if (settings.xray_use_system_ca) {
                     auto outbounds = userXrayConfig["outbounds"].toArray();
                     for (qsizetype i = 0; i < outbounds.size(); ++i) {
                         if (!outbounds[i].isObject()) continue;

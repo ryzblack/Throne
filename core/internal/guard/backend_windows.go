@@ -48,6 +48,10 @@ const (
 var (
 	aleLayers     = []windows.GUID{layerALEAuthConnectV4, layerALEAuthRecvAcceptV4, layerALEAuthConnectV6, layerALEAuthRecvAcceptV6}
 	forwardLayers = []windows.GUID{layerIPForwardV4, layerIPForwardV6}
+
+	// Fixed Throne-owned WFP identifiers for strict persistent Kill Switch rules.
+	persistentProviderGUID = windows.GUID{Data1: 0x7468726f, Data2: 0x6e65, Data3: 0x4b53, Data4: [8]byte{0x90, 0x01, 0x54, 0x68, 0x72, 0x6f, 0x6e, 0x65}}
+	persistentSublayerGUID = windows.GUID{Data1: 0x7468726f, Data2: 0x6e65, Data3: 0x4b53, Data4: [8]byte{0x90, 0x02, 0x54, 0x68, 0x72, 0x6f, 0x6e, 0x65}}
 )
 
 type wfpRule struct {
@@ -64,10 +68,11 @@ type tunAdapter struct {
 }
 
 type wfpBackend struct {
-	tunName  string
-	stop     chan struct{}
-	stopOnce sync.Once
-	wg       sync.WaitGroup
+	tunName    string
+	persistent bool
+	stop       chan struct{}
+	stopOnce   sync.Once
+	wg         sync.WaitGroup
 
 	// access guards engine and every field below it.
 	access     sync.Mutex
@@ -97,6 +102,7 @@ func newBackend() (backend, error) {
 }
 
 func (b *wfpBackend) Arm(cfg *config, events chan<- Event) error {
+	b.persistent = cfg.Persistent
 	appIDs, skipped, err := resolveAppIDs(cfg.ExtraPaths)
 	defer func() {
 		for i := range appIDs {
@@ -140,9 +146,14 @@ func (b *wfpBackend) Arm(cfg *config, events chan<- Event) error {
 func (b *wfpBackend) arm(cfg *config, tuns []tunAdapter, appIDs []*fwpByteBlob) error {
 	b.access.Lock()
 	defer b.access.Unlock()
+	flags := uint32(fwpmSessionFlagDynamic)
+	if cfg.Persistent {
+		// Non-dynamic session keeps Throne's WFP filters active across GUI exit, crash, and disconnect until explicit disarm.
+		flags = 0
+	}
 	session := fwpmSession0{
 		displayData:          displayData("Throne kill switch"),
-		flags:                fwpmSessionFlagDynamic,
+		flags:                flags,
 		txnWaitTimeoutInMSec: 10 * 1000,
 	}
 	var engine uintptr
@@ -159,8 +170,13 @@ func (b *wfpBackend) arm(cfg *config, tuns []tunAdapter, appIDs []*fwpByteBlob) 
 	var pin runtime.Pinner
 	defer pin.Unpin()
 	err := b.transaction(func() (err error) {
-		if err = b.addSublayer(); err != nil {
+		if err = b.addSublayer(cfg.Persistent); err != nil {
 			return err
+		}
+		if cfg.Persistent {
+			if err = deleteSublayerFilters(b.engine, b.provider, b.sublayer); err != nil {
+				return fmt.Errorf("clear previous persistent filters: %w", err)
+			}
 		}
 		if _, err = b.install(baseRules(cfg, appIDs, &pin)); err != nil {
 			return err
@@ -181,12 +197,35 @@ func (b *wfpBackend) arm(cfg *config, tuns []tunAdapter, appIDs []*fwpByteBlob) 
 	return nil
 }
 
-func (b *wfpBackend) Disarm() {
+func (b *wfpBackend) Detach() {
 	b.stopOnce.Do(func() { close(b.stop) })
 	b.wg.Wait()
 	b.access.Lock()
 	defer b.access.Unlock()
 	b.closeEngine()
+}
+
+func (b *wfpBackend) Disarm() {
+	b.stopOnce.Do(func() { close(b.stop) })
+	b.wg.Wait()
+	b.access.Lock()
+	defer b.access.Unlock()
+	if b.persistent {
+		if b.engine != 0 {
+			if err := b.transaction(func() error {
+				return deletePersistentObjects(b.engine)
+			}); err != nil {
+				log.Printf("guard: remove persistent WFP filters: %v", err)
+			}
+		} else if err := disarmPersistent(); err != nil {
+			log.Printf("guard: remove persistent WFP filters: %v", err)
+		}
+	}
+	b.closeEngine()
+}
+
+func (b *wfpBackend) Verify() error {
+	return b.verify()
 }
 
 // Closing a dynamic session makes the Base Filtering Engine delete every object added through it.
@@ -215,16 +254,21 @@ func (b *wfpBackend) transaction(fn func() error) error {
 	return nil
 }
 
-func (b *wfpBackend) addSublayer() error {
+func (b *wfpBackend) addSublayer(persistent bool) error {
 	var err error
-	if b.provider, err = windows.GenerateGUID(); err != nil {
-		return err
-	}
-	if b.sublayer, err = windows.GenerateGUID(); err != nil {
-		return err
+	if persistent {
+		b.provider = persistentProviderGUID
+		b.sublayer = persistentSublayerGUID
+	} else {
+		if b.provider, err = windows.GenerateGUID(); err != nil {
+			return err
+		}
+		if b.sublayer, err = windows.GenerateGUID(); err != nil {
+			return err
+		}
 	}
 	provider := fwpmProvider0{providerKey: b.provider, displayData: displayData("Throne")}
-	if err = fwpmProviderAdd0(b.engine, &provider); err != nil {
+	if err = fwpmProviderAdd0(b.engine, &provider); err != nil && (!persistent || err != fwpErrAlreadyExists) {
 		return fmt.Errorf("add provider: %w", err)
 	}
 	sublayer := fwpmSublayer0{
@@ -233,9 +277,138 @@ func (b *wfpBackend) addSublayer() error {
 		providerKey: &b.provider,
 		weight:      0xFFFF,
 	}
-	if err = fwpmSubLayerAdd0(b.engine, &sublayer); err != nil {
+	if err = fwpmSubLayerAdd0(b.engine, &sublayer); err != nil && (!persistent || err != fwpErrAlreadyExists) {
 		return fmt.Errorf("add sublayer: %w", err)
 	}
+	return nil
+}
+
+func listOwnedFilterIDs(engine uintptr, providerKey, sublayerKey windows.GUID) (all []uint64, blockCount int, err error) {
+	var enumHandle uintptr
+	if err = fwpmFilterCreateEnumHandle0(engine, &enumHandle); err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = fwpmFilterDestroyEnumHandle0(engine, enumHandle) }()
+
+	for {
+		var entries **fwpmFilter0
+		var returned uint32
+		if err = fwpmFilterEnum0(engine, enumHandle, 128, &entries, &returned); err != nil {
+			return nil, 0, err
+		}
+		if returned == 0 {
+			if entries != nil {
+				fwpmFreeMemory0(unsafe.Pointer(&entries))
+			}
+			break
+		}
+		filters := unsafe.Slice(entries, returned)
+		for _, f := range filters {
+			if f == nil || f.subLayerKey != sublayerKey {
+				continue
+			}
+			if f.providerKey == nil || *f.providerKey != providerKey {
+				continue
+			}
+			all = append(all, f.filterID)
+			if f.action.typ == fwpActionBlock && f.numFilterConditions == 0 {
+				blockCount++
+			}
+		}
+		fwpmFreeMemory0(unsafe.Pointer(&entries))
+	}
+	return all, blockCount, nil
+}
+
+func deleteSublayerFilters(engine uintptr, providerKey, sublayerKey windows.GUID) error {
+	ids, _, err := listOwnedFilterIDs(engine, providerKey, sublayerKey)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err = fwpmFilterDeleteById0(engine, id); err != nil {
+			return fmt.Errorf("delete filter %d: %w", id, err)
+		}
+	}
+	return nil
+}
+
+func deletePersistentObjects(engine uintptr) error {
+	if err := deleteSublayerFilters(engine, persistentProviderGUID, persistentSublayerGUID); err != nil {
+		return err
+	}
+	if err := fwpmSubLayerDeleteByKey0(engine, &persistentSublayerGUID); err != nil && err != fwpErrSublayerNotFound {
+		return fmt.Errorf("delete sublayer: %w", err)
+	}
+	if err := fwpmProviderDeleteByKey0(engine, &persistentProviderGUID); err != nil && err != fwpErrProviderNotFound {
+		return fmt.Errorf("delete provider: %w", err)
+	}
+	return nil
+}
+
+func queryPersistentStatus() Status {
+	status := Status{Backend: "wfp"}
+	if !tokenElevated() {
+		status.Error = "the kill switch needs the core to run with administrator rights"
+		return status
+	}
+	session := fwpmSession0{displayData: displayData("Throne kill switch status"), txnWaitTimeoutInMSec: 5000}
+	var engine uintptr
+	if err := fwpmEngineOpen0(&session, &engine); err != nil {
+		status.Error = err.Error()
+		return status
+	}
+	defer func() { _ = fwpmEngineClose0(engine) }()
+
+	var sublayer *fwpmSublayer0
+	if err := fwpmSubLayerGetByKey0(engine, &persistentSublayerGUID, &sublayer); err != nil {
+		if err == fwpErrSublayerNotFound {
+			return status
+		}
+		status.Error = err.Error()
+		return status
+	}
+	fwpmFreeMemory0(unsafe.Pointer(&sublayer))
+
+	_, blockCount, err := listOwnedFilterIDs(engine, persistentProviderGUID, persistentSublayerGUID)
+	if err != nil {
+		status.Error = err.Error()
+		return status
+	}
+	status.Armed = blockCount >= len(aleLayers)+len(forwardLayers)
+	status.Persistent = status.Armed
+	return status
+}
+
+func disarmPersistent() error {
+	if !tokenElevated() {
+		return newError(CodePrivilege, "the kill switch needs the core to run with administrator rights")
+	}
+	session := fwpmSession0{displayData: displayData("Throne kill switch disarm"), txnWaitTimeoutInMSec: 10000}
+	var engine uintptr
+	if err := fwpmEngineOpen0(&session, &engine); err != nil {
+		switch err {
+		case windows.ERROR_ACCESS_DENIED:
+			return newError(CodePrivilege, "the filtering engine refused access: %v", err)
+		case errEndpointNotRegistered, errRPCServerUnavailable:
+			return newError(CodeUnsupported, "the Base Filtering Engine (BFE) service is not running: %v", err)
+		}
+		return fmt.Errorf("open the filtering engine: %w", err)
+	}
+	defer func() { _ = fwpmEngineClose0(engine) }()
+
+	if err := fwpmTransactionBegin0(engine); err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	if err := deletePersistentObjects(engine); err != nil {
+		_ = fwpmTransactionAbort0(engine)
+		return err
+	}
+	if err := fwpmTransactionCommit0(engine); err != nil {
+		_ = fwpmTransactionAbort0(engine)
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+	log.Printf("guard: persistent WFP kill switch disarmed")
 	return nil
 }
 

@@ -642,12 +642,46 @@ Outbound: %4</translation>
         <translation>Безопасность</translation>
     </message>
     <message>
-        <source>Block all traffic outside Throne while it runs, even with no profile on.</source>
-        <translation>Пока Throne запущен, блокировать весь трафик в обход него, даже если ни один профиль не запущен.</translation>
+        <source>Strict Kill Switch: block all IPv4, IPv6, and DNS traffic outside the VPN tunnel, including LAN and local direct rules. Remains active across disconnect, GUI exit, and crash until explicitly disabled.</source>
+        <translation>Строгий Kill Switch: блокировать весь трафик IPv4, IPv6 и DNS вне VPN-туннеля, включая LAN и локальные direct-правила. Остаётся активным при отключении, выходе и аварийном завершении GUI до явного выключения.</translation>
     </message>
     <message>
         <source>Kill switch</source>
         <translation>Kill switch</translation>
+    </message>
+    <message>
+        <source>Status: Disabled</source>
+        <translation>Статус: выключен</translation>
+    </message>
+    <message>
+        <source>OS firewall status: %1</source>
+        <translation>Статус системного брандмауэра: %1</translation>
+    </message>
+    <message>
+        <source>Requires Tun mode and administrator/root privileges. Emergency access recovery: %1</source>
+        <translation>Требуется режим Tun и права администратора/root. Аварийное восстановление доступа: %1</translation>
+    </message>
+    <message>
+        <source>Enable strict Kill Switch</source>
+        <translation>Включить строгий Kill Switch</translation>
+    </message>
+    <message>
+        <source>Strict Kill Switch blocks all IPv4, IPv6, and DNS traffic outside the VPN tunnel, including LAN and local direct routing rules.
+
+Blocking stays active even when you disconnect, close, or crash Throne until you explicitly disable Kill Switch. System proxy alone does not provide a system tunnel; enable Tun mode for protected internet access.
+
+If you cannot reopen Throne, restore network access with:
+%1</source>
+        <translation>Строгий Kill Switch блокирует весь трафик IPv4, IPv6 и DNS вне VPN-туннеля, включая локальную сеть (LAN) и локальные правила прямого выхода (direct).
+
+Блокировка сохраняется даже при отключении, закрытии или аварийном завершении Throne до явного выключения Kill Switch. Системный прокси сам по себе не является системным туннелем — для защищённого доступа в сеть включите режим Tun.
+
+Если не удастся открыть Throne повторно, восстановите доступ командой:
+%1</translation>
+    </message>
+    <message>
+        <source>Enable Kill Switch</source>
+        <translation>Включить Kill Switch</translation>
     </message>
     <message>
         <source>Skip TLS certificate authentication by default (allowInsecure)</source>
@@ -3373,6 +3407,30 @@ Throne will restart to complete the restore.</source>
 </context>
 <context>
     <name>DialogManageRoutes</name>
+    <message>
+        <source>Provider Routing</source>
+        <translation>Маршрутизация провайдера</translation>
+    </message>
+    <message>
+        <source>Use provider routing</source>
+        <translation>Использовать маршрутизацию провайдера</translation>
+    </message>
+    <message>
+        <source>Apply routing rules shipped by subscription providers and provider full JSON configs. When unchecked, Throne ignores provider routing rules and uses your local routing profile without modifying the original JSON or breaking subscription updates.</source>
+        <translation>Применять правила маршрутизации из подписок и полных JSON-конфигураций провайдера. При отключении Throne игнорирует правила провайдера и использует локальный профиль маршрутизации без изменения исходного JSON и без нарушения обновления подписок.</translation>
+    </message>
+    <message>
+        <source>Effective policy: provider routing rules apply when provided by subscriptions or full JSON configs (fallback: &quot;%1&quot;).</source>
+        <translation>Действующая политика: применяются правила маршрутизации провайдера из подписок и полных JSON-конфигураций (локальный профиль: «%1»).</translation>
+    </message>
+    <message>
+        <source>Effective policy: local Throne routing only (&quot;%1&quot;); provider routing rules from subscriptions and JSON configs are ignored, original JSON is preserved.</source>
+        <translation>Действующая политика: только локальная маршрутизация Throne («%1»); правила провайдера из подписок и JSON игнорируются, исходный JSON сохранён.</translation>
+    </message>
+    <message>
+        <source>Reconnect required to apply this change.</source>
+        <translation>Для применения изменений требуется переподключение.</translation>
+    </message>
     <message>
         <source>Strategy for resolving the domains of servers and DNS servers.</source>
         <translation>Стратегия разрешения доменов серверов и DNS-серверов.</translation>
@@ -8811,6 +8869,40 @@ Download them now?</source>
         <translation>Kill switch</translation>
     </message>
     <message>
+        <source>Kill switch: arming</source>
+        <translation>Kill switch: активация</translation>
+    </message>
+    <message>
+        <source>Kill switch: blocked</source>
+        <translation>Kill switch: заблокировано</translation>
+    </message>
+    <message>
+        <source>Kill switch: protected</source>
+        <translation>Kill switch: защищено</translation>
+    </message>
+    <message>
+        <source>Kill switch: disarming</source>
+        <translation>Kill switch: отключение</translation>
+    </message>
+    <message>
+        <source>Kill switch: error</source>
+        <translation>Kill switch: ошибка</translation>
+    </message>
+    <message>
+        <source>Persistent Kill Switch firewall rules from a previous session are still blocking traffic, while the Kill Switch setting is off. Disable Kill Switch to remove those rules, or recover manually:
+%1</source>
+        <translation>Постоянные правила брандмауэра Kill Switch от предыдущей сессии всё ещё блокируют трафик, хотя сама настройка Kill Switch выключена. Отключите Kill Switch, чтобы удалить эти правила, или восстановите доступ вручную:
+%1</translation>
+    </message>
+    <message>
+        <source>[Kill switch] Protection lost while connected; stopping the running profile.</source>
+        <translation>[Kill switch] Защита потеряна во время активного подключения; остановка запущенного профиля.</translation>
+    </message>
+    <message>
+        <source>[Kill switch] Not starting %1: persistent Kill Switch firewall rules are still active in the OS; disable or disarm Kill Switch first.</source>
+        <translation>[Kill switch] Профиль %1 не запущен: в ОС всё ещё активны постоянные правила Kill Switch; сначала отключите или снимите Kill Switch.</translation>
+    </message>
+    <message>
         <source>The kill switch could not be updated to allow this profile&apos;s extra core, so the profile was not started. See the log for details.</source>
         <translation>Не удалось обновить kill switch, чтобы пропустить дополнительное ядро этого профиля, поэтому профиль не запущен. Подробности в логе.</translation>
     </message>
@@ -13289,6 +13381,46 @@ Remove that endpoint from this routing profile as well?</source>
     <message>
         <source>[Kill switch] Off.</source>
         <translation>[Kill switch] Выключен.</translation>
+    </message>
+    <message>
+        <source>[Kill switch] Off: Throne firewall rules removed.</source>
+        <translation>[Kill switch] Выключен: правила брандмауэра Throne удалены.</translation>
+    </message>
+    <message>
+        <source>[Kill switch] On (strict mode): only traffic through Throne can leave this device.</source>
+        <translation>[Kill switch] Включён (строгий режим): устройство выпускает трафик только через Throne.</translation>
+    </message>
+    <message>
+        <source>Disabled</source>
+        <translation>Выключен</translation>
+    </message>
+    <message>
+        <source>Arming (verifying OS firewall)...</source>
+        <translation>Активация (проверка брандмауэра ОС)...</translation>
+    </message>
+    <message>
+        <source>Blocked (persistent OS rules active while Kill Switch setting is off)</source>
+        <translation>Заблокировано (в ОС активны постоянные правила при выключенной настройке Kill Switch)</translation>
+    </message>
+    <message>
+        <source>Blocked (core cannot adopt guard group; profiles refused)</source>
+        <translation>Заблокировано (ядро не может принять группу guard; запуск профилей запрещён)</translation>
+    </message>
+    <message>
+        <source>Blocked (external traffic blocked; connect in Tun mode for protected access)</source>
+        <translation>Заблокировано (внешний трафик заблокирован; подключитесь в режиме Tun для защищённого доступа)</translation>
+    </message>
+    <message>
+        <source>Protected (VPN tunnel active, leaks blocked)</source>
+        <translation>Защищено (VPN-туннель активен, утечки заблокированы)</translation>
+    </message>
+    <message>
+        <source>Disarming (removing Throne firewall rules)...</source>
+        <translation>Отключение (удаление правил брандмауэра Throne)...</translation>
+    </message>
+    <message>
+        <source>Error: %1</source>
+        <translation>Ошибка: %1</translation>
     </message>
     <message>
         <source>[Kill switch] Allowing the extra core %1.</source>

@@ -74,7 +74,14 @@ namespace Configs {
     int RouteIdFor(int gid)
     {
         const auto group = gid >= 0 ? dataManager->groupsRepo->GetGroup(gid) : nullptr;
-        return ResolveRouteId(group != nullptr ? group->route_id : -1);
+        int groupRouteId = group != nullptr ? group->route_id : -1;
+        if (groupRouteId >= 0 && !dataManager->settingsRepo->use_provider_routing) {
+            if (const auto route = dataManager->routesRepo->GetRouteProfile(groupRouteId);
+                route != nullptr && route->source_gid >= 0) {
+                groupRouteId = -1;
+            }
+        }
+        return ResolveRouteId(groupRouteId);
     }
 
     int ActiveRouteId()

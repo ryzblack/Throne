@@ -309,8 +309,8 @@ void MainWindow::refresh_tray_tooltip() {
     const auto [group_name, runningDetail] = runningContextOf(running.get(), vpnAuth()->exitStateText());
     const QString routeName = Configs::dataManager->routesRepo->GetRouteProfileName(Configs::ActiveRouteId()).value_or(QString());
     const QString activeRouteName = routeName != "Default" ? routeName : "";
-    const auto killSwitchState = Sys::KillSwitch::instance()->state();
-    const bool killSwitchBlocking = killSwitchState == Sys::KillSwitch::State::Failed && Sys::KillSwitch::instance()->failedForIdentity();
+    const auto *killSwitch = Sys::KillSwitch::instance();
+    const auto killSwitchEff = killSwitch->effectiveState();
 
     QStringList tt;
     if (Configs::KnownAdmin().value_or(false)) tt << "[Admin]";
@@ -319,9 +319,13 @@ void MainWindow::refresh_tray_tooltip() {
     if (settings->spmode_vpn && !settings->spmode_system_proxy) tt << "[Tun]";
     if (!settings->spmode_vpn && settings->spmode_system_proxy) tt << "[" + tr("System proxy") + "]";
     if (settings->spmode_vpn && settings->spmode_system_proxy) tt << "[Tun+" + tr("System proxy") + "]";
-    if (settings->kill_switch && killSwitchState == Sys::KillSwitch::State::Armed) tt << "[" + tr("Kill switch") + "]";
-    if (settings->kill_switch && killSwitchState == Sys::KillSwitch::State::Failed) {
-        tt << "[" + (killSwitchBlocking ? tr("Kill switch is blocking traffic") : tr("Kill switch: not active")) + "]";
+    switch (killSwitchEff) {
+        case Sys::KillSwitch::EffectiveState::Disabled: break;
+        case Sys::KillSwitch::EffectiveState::Arming: tt << "[" + tr("Kill switch: arming") + "]"; break;
+        case Sys::KillSwitch::EffectiveState::Blocked: tt << "[" + tr("Kill switch: blocked") + "]"; break;
+        case Sys::KillSwitch::EffectiveState::Protected: tt << "[" + tr("Kill switch: protected") + "]"; break;
+        case Sys::KillSwitch::EffectiveState::Disarming: tt << "[" + tr("Kill switch: disarming") + "]"; break;
+        case Sys::KillSwitch::EffectiveState::Error: tt << "[" + tr("Kill switch: error") + "]"; break;
     }
     tt << software_name;
     if (!activeRouteName.isEmpty()) {
@@ -364,15 +368,13 @@ void MainWindow::refresh_startstop_button() {
     btn->setState(state);
 
     auto lock = StartStopButton::Lock::Hidden;
-    if (settings->kill_switch) {
-        switch (Sys::KillSwitch::instance()->state()) {
-            case Sys::KillSwitch::State::Disabled: break;
-            case Sys::KillSwitch::State::Arming: lock = StartStopButton::Lock::Pending; break;
-            case Sys::KillSwitch::State::Armed:
-                lock = running != nullptr && settings->spmode_vpn ? StartStopButton::Lock::Passing : StartStopButton::Lock::Blocking;
-                break;
-            case Sys::KillSwitch::State::Failed: lock = StartStopButton::Lock::Fault; break;
-        }
+    switch (Sys::KillSwitch::instance()->effectiveState()) {
+        case Sys::KillSwitch::EffectiveState::Disabled: break;
+        case Sys::KillSwitch::EffectiveState::Arming:
+        case Sys::KillSwitch::EffectiveState::Disarming: lock = StartStopButton::Lock::Pending; break;
+        case Sys::KillSwitch::EffectiveState::Protected: lock = StartStopButton::Lock::Passing; break;
+        case Sys::KillSwitch::EffectiveState::Blocked: lock = StartStopButton::Lock::Blocking; break;
+        case Sys::KillSwitch::EffectiveState::Error: lock = StartStopButton::Lock::Fault; break;
     }
     btn->setLock(lock);
 

@@ -317,6 +317,11 @@ Keywords=proxy;vpn;network;privacy;
             scr.getch()
             exit()
 
+        core_bin = APPDIR / "ThroneCore"
+        if core_bin.exists():
+            y = message(scr, y, "Disarming Throne Kill Switch firewall rules (if active)")
+            subprocess.run([str(core_bin), "--guard-disarm"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
         y = message(scr, y, f"Removing binaries from {APPDIR}")
         remove_path(APPDIR)
 

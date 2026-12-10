@@ -1,5 +1,6 @@
 #include "include/configs/generate.h"
 #include "include/configs/generate_internal.h"
+#include "include/configs/ProviderRouting.h"
 #include "include/api/RPC.h"
 #include "include/configs/AutoSelectorPlan.h"
 #include "include/configs/common/ResolverSource.h"
@@ -435,7 +436,42 @@ namespace Configs {
             // Members of the selector's own group carry its front themselves, so only a landing or other groups need a wrap.
             const bool groupWrapsSelector = selector && (group->landing_proxy_id >= 0
                                                          || (group->front_proxy_id >= 0 && !SelectorDrawsOnlyFrom(ctx.ent, group->id)));
-            if (selector && !groupWrapsSelector)
+            if (isCustomFullConfig(ctx.ent))
+            {
+                const auto custom = ctx.ent->Custom();
+                if (custom == nullptr)
+                {
+                    ctx.error = "Corrupted data, needed custom ent, got nullptr";
+                    return;
+                }
+                const auto extracted = ProviderRouting::ExtractSingBoxProxyGraph(
+                    QString2QJsonObject(custom->config),
+                    warpWrap ? QString::fromLatin1(tags::warpBypass) : QString::fromLatin1(tags::proxy),
+                    QStringLiteral("provider-ob"),
+                    directDomainResolver());
+                if (!extracted.error.isEmpty())
+                {
+                    ctx.error = extracted.error;
+                    return;
+                }
+                for (const auto &warn : extracted.warnings) {
+                    MW_show_log(QStringLiteral("[Routing] ") + warn);
+                }
+                QJSONARRAY_ADD(ctx.outbounds, extracted.outbounds)
+                QJSONARRAY_ADD(ctx.endpoints, extracted.endpoints)
+                if (warpWrap)
+                {
+                    buildExitInFrontOfSelector(ctx);
+                    if (!ctx.error.isEmpty()) return;
+                }
+                TrafficChainGroup mainGroup;
+                mainGroup.watchTag = tags::proxy;
+                mainGroup.profiles << generateEndpointLive(ctx.ent);
+                ctx.result->chainGroups.append(mainGroup);
+                ctx.result->outboundNames.insert(warpWrap ? tags::warpBypass : tags::proxy, profileDisplayName(ctx.ent));
+                if (warpWrap) ctx.result->outboundNames.insert(tags::proxy, ExitName(activeExit()));
+            }
+            else if (selector && !groupWrapsSelector)
             {
                 // With an exit in front every member sits behind the single "proxy"-tagged exit outbound, so the group takes warp-bypass.
                 buildAutoSelectorGroup(ctx, ctx.ent, {.groupTag = warpWrap ? tags::warpBypass : tags::proxy, .warpWrap = warpWrap});

@@ -22,14 +22,15 @@ import (
 const pfTamperedMessage = "pf was disabled or the kill switch rules were removed by another program"
 
 type pfBackend struct {
-	cfg      *config
-	events   chan<- Event
-	id       string
-	anchor   string
-	lock     *os.File
-	token    string
-	tokenPID string
-	loaded   bool
+	cfg        *config
+	events     chan<- Event
+	persistent bool
+	id         string
+	anchor     string
+	lock       *os.File
+	token      string
+	tokenPID   string
+	loaded     bool
 
 	tuns          []string
 	reloadFailing bool
@@ -49,8 +50,11 @@ func newBackend() (backend, error) {
 func (b *pfBackend) Arm(cfg *config, events chan<- Event) error {
 	b.cfg = cfg
 	b.events = events
+	b.persistent = cfg.Persistent
 	if err := b.arm(); err != nil {
-		b.teardown()
+		if !b.persistent {
+			b.teardown()
+		}
 		return err
 	}
 	b.stop = make(chan struct{})
@@ -67,6 +71,61 @@ func (b *pfBackend) Arm(cfg *config, events chan<- Event) error {
 }
 
 func (b *pfBackend) arm() error {
+	if b.persistent {
+		b.anchor = pfPersistentAnchor
+		hadRules := anchorHasRules(b.anchor)
+		info, infoErr := pfctl.Run(nil, "-s", "info")
+		pfEnabled := infoErr == nil && strings.Contains(info.Stdout, "Status: Enabled")
+		_, tokenStatErr := os.Stat(pfPersistentToken)
+		acquiredToken := false
+		if !pfEnabled || tokenStatErr != nil {
+			token, tokenPID, enableErr := pfctl.Enable()
+			if enableErr != nil {
+				return newError(CodeInternal, "enable pf: %w", enableErr)
+			}
+			b.token, b.tokenPID = token, tokenPID
+			if writeErr := writePersistentToken(pfPersistentToken, fmt.Sprintf("%s %s\n", token, tokenPID)); writeErr != nil {
+				_ = pfctl.ReleaseToken(token, tokenPID)
+				b.token, b.tokenPID = "", ""
+				return newError(CodeInternal, "record the pf token: %w", writeErr)
+			}
+			acquiredToken = true
+		}
+		rollbackInitial := func() {
+			if hadRules {
+				return
+			}
+			if b.loaded {
+				_ = pfctl.FlushAnchor(b.anchor)
+				b.loaded = false
+			}
+			if acquiredToken && b.token != "" {
+				_ = pfctl.ReleaseToken(b.token, b.tokenPID)
+				_ = os.Remove(pfPersistentToken)
+				b.token, b.tokenPID = "", ""
+			}
+		}
+		b.tuns, _ = findTuns(b.cfg.TunPrefixes)
+		b.loaded = true
+		if err := b.load(b.tuns); err != nil {
+			rollbackInitial()
+			return newError(CodeInternal, "load the kill switch rules: %w", err)
+		}
+		if err := checkMainRuleset(); err != nil {
+			rollbackInitial()
+			return err
+		}
+		if !hadRules && !b.cfg.KeepStates {
+			if _, err := pfctl.Run(nil, "-F", "states"); err != nil {
+				rollbackInitial()
+				return newError(CodeInternal, "flush the pf states: %w", err)
+			}
+		}
+		cleanupStale("")
+		log.Printf("guard: persistent pf anchor %s armed, tun %v", b.anchor, b.tuns)
+		return nil
+	}
+
 	var raw [4]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return newError(CodeInternal, "generate the anchor id: %w", err)
@@ -112,14 +171,33 @@ func (b *pfBackend) arm() error {
 	return nil
 }
 
-func (b *pfBackend) Disarm() {
+func (b *pfBackend) stopWorkers() {
 	b.stopOnce.Do(func() {
 		if b.stop != nil {
 			close(b.stop)
 		}
 	})
 	b.workers.Wait()
+}
+
+func (b *pfBackend) Detach() {
+	b.stopWorkers()
+}
+
+func (b *pfBackend) Disarm() {
+	b.stopWorkers()
+	if b.persistent {
+		if err := disarmPersistent(); err != nil {
+			log.Printf("guard: disarm persistent pf anchor: %v", err)
+		}
+		b.loaded = false
+		return
+	}
 	b.teardown()
+}
+
+func (b *pfBackend) Verify() error {
+	return b.verify()
 }
 
 func (b *pfBackend) teardown() {
@@ -221,6 +299,63 @@ func (b *pfBackend) verify() error {
 		return fmt.Errorf("pf anchor %s is empty", b.anchor)
 	}
 	return checkMainRuleset()
+}
+
+func queryPersistentStatus() Status {
+	status := Status{Backend: "pf"}
+	if os.Geteuid() != 0 {
+		status.Error = "the kill switch needs the core to have root privileges"
+		return status
+	}
+	info, err := pfctl.Run(nil, "-s", "info")
+	if err != nil {
+		status.Error = err.Error()
+		return status
+	}
+	if !strings.Contains(info.Stdout, "Status: Enabled") {
+		return status
+	}
+	if err = checkMainRuleset(); err != nil {
+		status.Error = err.Error()
+		return status
+	}
+	status.Armed = anchorHasRules(pfPersistentAnchor)
+	status.Persistent = status.Armed
+	return status
+}
+
+func disarmPersistent() error {
+	if os.Geteuid() != 0 {
+		return newError(CodePrivilege, "the kill switch needs the core to have root privileges")
+	}
+	if err := pfctl.FlushAnchor(pfPersistentAnchor); err != nil {
+		if retryErr := pfctl.FlushAnchor(pfPersistentAnchor); retryErr != nil {
+			return newError(CodeInternal, "flush pf anchor %s: %w", pfPersistentAnchor, retryErr)
+		}
+	}
+	if content, err := os.ReadFile(pfPersistentToken); err == nil {
+		if fields := strings.Fields(string(content)); len(fields) == 2 {
+			if relErr := pfctl.ReleaseToken(fields[0], fields[1]); relErr != nil {
+				log.Printf("guard: release persistent pf reference: %v", relErr)
+			}
+		}
+		_ = os.Remove(pfPersistentToken)
+	}
+	log.Printf("guard: persistent pf anchor %s disarmed", pfPersistentAnchor)
+	return nil
+}
+
+func writePersistentToken(path, content string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	_, writeErr := f.WriteString(content)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
 }
 
 func checkMainRuleset() error {

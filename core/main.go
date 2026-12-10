@@ -189,9 +189,14 @@ func runCore(attached *elevation.Attached) {
 }
 
 func runAttached(attached elevation.Attached) {
-	if attached.Mode == elevation.ModeGuard {
+	switch attached.Mode {
+	case elevation.ModeGuard:
 		guard.PermitExecutable(attached.Core)
 		guard.Run(attached.GuiPID, attached.StubPID)
+	case elevation.ModeGuardDisarm:
+		guard.RunDisarm()
+	case elevation.ModeGuardStatus:
+		guard.RunStatus()
 	}
 	runCore(&attached)
 }
@@ -208,6 +213,19 @@ func main() {
 				elevation.RunStub(elevation.ModeGuard)
 			}
 			guard.Run(parentcheck.ParentPID)
+		case "--guard-disarm":
+			// Works both from Throne (via elevation stub if needed) and directly as root/Administrator for emergency recovery.
+			if elevation.Requested() {
+				parentcheck.CheckParentProcess()
+				elevation.RunStub(elevation.ModeGuardDisarm)
+			}
+			guard.RunDisarm()
+		case "--guard-status":
+			if elevation.Requested() {
+				parentcheck.CheckParentProcess()
+				elevation.RunStub(elevation.ModeGuardStatus)
+			}
+			guard.RunStatus()
 		case "--check":
 			parentcheck.CheckParentProcess()
 			if err := capcheck.Print(os.Stdout); err != nil {

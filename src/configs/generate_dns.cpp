@@ -477,19 +477,22 @@ namespace Configs {
             }
 
             // Ahead of the site lists, so on its network a rule's DNS server wins the way its route does.
+            const bool strictKS = ctx.policy.fullDns && settings.kill_switch;
             for (const auto &entry : dns.conditional) {
                 if (!ctx.policy.fullDns && entry.server == tags::dnsRemote) continue;
-                const bool direct = entry.server == tags::dnsDirect;
+                // Under strict Kill Switch, direct user DNS rules must not bypass the VPN tunnel.
+                const bool direct = !strictKS && entry.server == tags::dnsDirect;
                 appendDnsRoutingRules(rules, entry.selectors, direct ? QString(tags::dnsDirect) : remoteDnsTag,
                                       direct ? ctx.dns.direct_dns_disable_ipv6 : ctx.dns.remote_dns_disable_ipv6, race, entry.conditions);
             }
 
-            if (dns.needDirectDnsRules) {
+            if (dns.needDirectDnsRules && !strictKS) {
                 appendDnsRoutingRules(rules, dns.direct, tags::dnsDirect, ctx.dns.direct_dns_disable_ipv6, race);
             }
 
             // A test box builds no dns-remote server at all, so its fall-through goes out direct.
-            const bool useDirectFinalDNS = !ctx.policy.fullDns || ctx.dns.dns_final_out == tags::direct;
+            // Under strict Kill Switch, never fall through to direct DNS for user queries.
+            const bool useDirectFinalDNS = !ctx.policy.fullDns || (!strictKS && ctx.dns.dns_final_out == tags::direct);
 
             if (ctx.policy.fullDns && dns.needProxyDnsRules && useDirectFinalDNS) {
                 appendDnsRoutingRules(rules, dns.proxy, remoteDnsTag, ctx.dns.remote_dns_disable_ipv6, race);

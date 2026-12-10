@@ -188,6 +188,8 @@ namespace Configs {
 
         // Routing
         int current_route_id = 1;
+        // When false, provider routing rules from subscription routes and full JSON configs are ignored in favor of Throne's local routing.
+        bool use_provider_routing = true;
         // Same sign-encoded interval scheme as sub_auto_update.
         int route_auto_update = -1440;
         qint64 route_auto_update_last = 0;

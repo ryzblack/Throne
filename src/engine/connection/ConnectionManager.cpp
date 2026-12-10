@@ -22,6 +22,12 @@ namespace Engine {
         connect(m_coordinator, &StartCoordinator::connectionStateChanged, this, [this](ConnectionState state) {
             // Whether a profile runs decides the dns-in port probe, and a Tun of ours may just have gone.
             m_tunBlockedAtMs = 0;
+            const bool tunProtected = state == ConnectionState::Running && runningSnapshot() != nullptr && runningTun();
+            auto *killSwitch = Sys::KillSwitch::instance();
+            killSwitch->setTunnelActive(tunProtected);
+            if (state == ConnectionState::Running && Configs::dataManager->settingsRepo->kill_switch) {
+                killSwitch->verifyNow();
+            }
             emit connectionStateChanged(state);
         }, Qt::DirectConnection);
         connect(m_coordinator, &StartCoordinator::statusChanged, this, &ConnectionManager::statusChanged, Qt::DirectConnection);

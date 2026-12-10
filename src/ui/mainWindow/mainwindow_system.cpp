@@ -258,7 +258,8 @@ bool MainWindow::StopVPNProcess() {
 }
 
 void MainWindow::show_startstop_menu() {
-    if (!Configs::dataManager->settingsRepo->kill_switch) return;
+    const auto *ks = Sys::KillSwitch::instance();
+    if (!Configs::dataManager->settingsRepo->kill_switch && !ks->osBlockedWhileDisabled()) return;
     QMenu menu(this);
     connect(menu.addAction(tr("Disable kill switch")), &QAction::triggered, this, [this] { confirm_disable_kill_switch(); });
     auto *button = ui->toolButton_startstop;

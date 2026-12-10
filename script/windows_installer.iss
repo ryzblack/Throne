@@ -71,6 +71,8 @@ Type: files; Name: "{app}\updater.old"
 Filename: "{app}\Throne.exe"; Description: "{cm:LaunchProgram,Throne}"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
+; Removes only Throne's persistent WFP Kill Switch filters before removing elevated core access.
+Filename: "{app}\ThroneCore.exe"; Parameters: "--guard-disarm"; Flags: runhidden waituntilterminated; RunOnceId: "DisarmKillSwitch"
 ; Removes this user's elevated-core task and protected ThroneCore copy; asks for UAC only when there is one.
 Filename: "{app}\Throne.exe"; Parameters: "--elevated-helper uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RevokeCoreElevation"
 

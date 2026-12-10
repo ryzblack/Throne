@@ -90,7 +90,8 @@ func attach(args []string) Attached {
 	if err = json.Unmarshal([]byte(line), &req); err != nil {
 		c.fail("invalid request: %v", err)
 	}
-	if req.V != protocolVersion || (req.Mode != ModeCore && req.Mode != ModeGuard) || req.GuiPID <= 0 || req.Job == 0 {
+	validMode := req.Mode == ModeCore || req.Mode == ModeGuard || req.Mode == ModeGuardDisarm || req.Mode == ModeGuardStatus
+	if req.V != protocolVersion || !validMode || req.GuiPID <= 0 || req.Job == 0 {
 		c.fail("unsupported request (version %d, mode %q)", req.V, req.Mode)
 	}
 

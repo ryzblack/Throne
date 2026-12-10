@@ -1,5 +1,6 @@
 #include "include/configs/generate.h"
 #include "include/configs/generate_internal.h"
+#include "include/configs/ProviderRouting.h"
 #include "include/api/RPC.h"
 #include "include/configs/AutoSelectorPlan.h"
 #include "include/configs/common/Protocols.h"
@@ -110,7 +111,8 @@ namespace Configs {
 #if defined(Q_OS_WIN) && defined(Q_PROCESSOR_ARM)
             return false;
 #else
-            return ctx.tunEnabled && ctx.policy.listeners && dataManager->settingsRepo->vpn_l3_bridge;
+            return ctx.tunEnabled && ctx.policy.listeners && dataManager->settingsRepo->vpn_l3_bridge
+                   && !dataManager->settingsRepo->kill_switch;
 #endif
         }
 
@@ -221,6 +223,8 @@ namespace Configs {
                 ctx.error = "Routing profile does not exist, try resetting the routing profile in Routing Settings";
                 return;
             }
+            routeChain = ProviderRouting::EffectiveRouteProfile(routeChain, settings.use_provider_routing, settings.kill_switch, &ctx.error);
+            if (routeChain == nullptr) return;
             // A verbatim raw profile takes no twins, and an unreachable bridge still starts a tun.
             ctx.l3Bridge = l3BridgeEnabled(ctx) && !(routeChain->isRaw && routeChain->preventModifications);
 
@@ -418,7 +422,8 @@ namespace Configs {
                 .ipCIDRs = &preReqs.tun.directIPCIDRs,
             });
 
-            if (!settings.disable_private_range_bypass) {
+            // Strict Kill Switch never bypasses LAN/private ranges automatically.
+            if (!settings.disable_private_range_bypass && !settings.kill_switch) {
                 const auto hijackedIPs = routeChain->get_hijacked_ips();
                 // sing-tun keeps an excluded range out of the Tun entirely, so a rule aimed at one never fires (#1741).
                 for (const auto &saved : settings.vpn_private_ranges) {
