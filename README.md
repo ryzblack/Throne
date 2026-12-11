@@ -2,36 +2,101 @@
 
 <img src="res/public/Throne.png" width="128" alt="Throne logo">
 
-# Throne
+# Throne (ryzblack fork)
 
-**Cross-platform Qt desktop proxy client, powered by [sing-box](https://github.com/SagerNet/sing-box)**
+**Cross-platform Qt desktop proxy client, powered by [sing-box](https://github.com/SagerNet/sing-box) & [Xray-core](https://github.com/XTLS/Xray-core)**
 
-[![Release](https://img.shields.io/github/v/release/throneproj/Throne?style=flat-square&label=release&color=2F80ED)](https://github.com/throneproj/Throne/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/throneproj/Throne/total?style=flat-square&logo=github&label=downloads)](https://github.com/throneproj/Throne/releases)
-[![Stars](https://img.shields.io/github/stars/throneproj/Throne?style=flat-square&logo=github&label=stars)](https://github.com/throneproj/Throne/stargazers)
-[![License](https://img.shields.io/github/license/throneproj/Throne?style=flat-square&color=6E7781)](LICENSE)
-[![Telegram](https://img.shields.io/badge/Telegram-@ThroneProj-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/ThroneProj)
-[![Sponsor](https://img.shields.io/badge/Sponsor-Throne-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white)](#supporting-throne)
+[![Repository](https://img.shields.io/badge/Fork-ryzblack%2FThrone-2F80ED?style=flat-square&logo=github)](https://github.com/ryzblack/Throne)
+[![Upstream](https://img.shields.io/badge/Upstream-throneproj%2FThrone-6E7781?style=flat-square&logo=github)](https://github.com/throneproj/Throne)
+[![License](https://img.shields.io/github/license/ryzblack/Throne?style=flat-square&color=6E7781)](LICENSE)
 
 </div>
 
 Throne manages proxy profiles and subscriptions, routes traffic with rule-based routing profiles, and works either as a system proxy or in Tun mode. It also runs headless, as a service or in a container, controlled with [thronectl](https://github.com/throneproj/Throne-api): see [Headless Throne](https://throneproj.github.io/headless/).
 
+This fork extends upstream [throneproj/Throne](https://github.com/throneproj/Throne) with two independent privacy and routing controls while preserving full backward compatibility with upstream profiles, subscriptions, settings, and UI:
+
+## Fork Features
+
+### 1. Strict Persistent Kill Switch
+- **System-level leak protection** for IPv4, IPv6, DNS, and UDP using native OS firewall backends:
+  - **Linux**: persistent `nftables` table `inet throne-killswitch` (verified with live `tcpdump` leak tests on Linux)
+  - **Windows**: persistent non-dynamic WFP provider/sublayer
+  - **macOS**: persistent `pf` anchor `com.apple/000.throne-killswitch`
+- **Strict fail-closed lifecycle**: once enabled (off by default, with an explicit confirmation dialog before arming), blocking persists across disconnect, reconnect, profile switch, network change, sleep/wake, GUI exit, and GUI/core crash until explicitly disarmed.
+- **No silent bypasses**: LAN traffic and local/provider `direct` routing rules do not bypass an active strict Kill Switch; 6 confirmed OS lifecycle states (`Disabled`, `Arming`, `Blocked`, `Protected`, `Disarming`, `Error`) are reconciled on startup via `ThroneCore --guard-status`.
+- **Emergency recovery & clean uninstall**: disarm rules anytime with `ThroneCore --guard-disarm` (or `./script/install_fork.sh disarm`); uninstallers disarm Throne's firewall rules before removing binaries without touching foreign firewall rules.
+
+### 2. Disable Provider Routing (`Use provider routing`)
+- Global toggle under **Routing Settings -> Provider Routing** (enabled by default to match upstream behavior).
+- When disabled, Throne ignores provider routing rules from:
+  - provider full `sing-box` JSON configs (`CustomFullConfig`),
+  - provider full `Xray` JSON configs (`CustomXrayFullConfig`),
+  - subscription-shipped routing profiles (`source_gid >= 0`),
+  and applies Throne's local routing instead.
+- **Non-destructive & fail-closed**: original provider JSON documents and subscriptions are never mutated (re-enabling restores provider routing without re-downloading), VLESS and other connection parameters remain intact, and malformed or ambiguous configs fail explicitly instead of falling back to direct egress.
+
+For full technical architecture, threat model, testing matrix, limitations, and rollback instructions, see [docs/FORK_FEATURES.md](docs/FORK_FEATURES.md).
+
 <p align="center">
   <img width="1002" height="788" alt="image" src="https://github.com/user-attachments/assets/60205ed1-94d4-421d-a4f7-c1abe4b03d91" />
 </p>
 
-## Installation
+## Installation & Updates (Linux)
 
-Portable ZIPs and installers for every platform are on [GitHub Releases](https://github.com/throneproj/Throne/releases). The [installation guide](https://throneproj.github.io/get_started/installation/) covers the rest, including the Linux install script, the APT and RPM repositories, the AUR and the other package managers.
+Use [script/install_fork.sh](script/install_fork.sh) to install, update, inspect, disarm, or uninstall this fork. It installs to `/opt/Throne`, links `/usr/local/bin/throne`, creates `/usr/share/applications/Throne.desktop`, preserves `~/.config/Throne` on updates, and requests elevation via Polkit (`pkexec`) or `sudo` only when needed.
 
-### macOS
-Apple platforms have a very strict security policy and since Throne does not have a signed certificate, you will have to remove the quarantine using `xattr -d com.apple.quarantine /path/to/throne.app`. Move `Throne.app` to `/Applications` before the first launch — the built-in privilege escalation opens `Terminal` to make the core setuid-root, and that step can fail while the app is still inside `~/Downloads`.
+### Quick install / update from GitHub
 
-The Homebrew cask (macOS 14.4 or newer, Apple Silicon and Intel) does both for you; update with `brew upgrade --cask throne`.
 ```bash
-brew install --cask throneproj/tap/throne
+# Install (uses GitHub Release if published, otherwise builds from source on branch dev)
+curl -fsSL https://raw.githubusercontent.com/ryzblack/Throne/dev/script/install_fork.sh | bash -s -- install --enable-ks
+
+# Update an existing installation (preserves ~/.config/Throne and setuid-root state)
+curl -fsSL https://raw.githubusercontent.com/ryzblack/Throne/dev/script/install_fork.sh | bash -s -- update
 ```
+
+### From a local clone or prebuilt directory
+
+```bash
+git clone -b dev https://github.com/ryzblack/Throne.git
+cd Throne
+
+# Build from source and install with strict Kill Switch / TUN support (setuid-root ThroneCore)
+./script/install_fork.sh install --mode source --enable-ks
+
+# Or install already-built Throne and ThroneCore binaries directly
+./script/install_fork.sh install --from-build /path/to/build-dir --enable-ks
+
+# Pull latest changes on dev, rebuild, and update atomically
+./script/install_fork.sh update --mode source
+```
+
+### Status, emergency Kill Switch disarm, and uninstall
+
+```bash
+# Check installed version, ThroneCore privileges, and live OS firewall status
+./script/install_fork.sh status
+
+# Emergency network recovery if Kill Switch rules remain active
+./script/install_fork.sh disarm
+
+# Safely disarm Kill Switch rules and remove /opt/Throne (keeps ~/.config/Throne)
+./script/install_fork.sh uninstall
+```
+
+> **Tip**: Pass `--work-dir /path/on/large-disk` when building from source if `/` or `/tmp` has limited free space, or `--no-setuid` to install without setuid-root on `ThroneCore`. Run `./script/install_fork.sh --help` for all options.
+
+### Source build dependencies (Linux)
+
+- `cmake`, `ninja-build`, C++20 compiler (`g++` / `clang++`)
+- Qt 6 development libraries (`Widgets`, `Network`, `DBus`, `LinguistTools` / `qt6-l10n-tools`)
+- Go 1.27+, `protobuf-compiler` (`protoc`), `protoc-gen-go`, `protoc-gen-go-grpc`
+- `curl`, `git`
+
+### macOS & Windows
+
+Build instructions and platform notes for Windows (WFP) and macOS (`pf`) are documented in [docs/FORK_FEATURES.md](docs/FORK_FEATURES.md). Upstream release binaries and macOS quarantine notes remain available at [throneproj/Throne](https://github.com/throneproj/Throne/releases).
 
 ## Supported protocols
 
@@ -69,9 +134,9 @@ Various formats are supported, including share links, various JSON representatio
 
 Deep links are also supported, read the [documentation](https://throneproj.github.io/advanced/deeplinks/) for more information.
 
-## Supporting Throne
+## Supporting Upstream Throne
 
-If Throne is useful to you, you can support its development through [GitHub Sponsors](https://github.com/sponsors/Mahdi-zarei) or with a crypto donation to one of these addresses:
+If Throne is useful to you, you can support upstream development through [GitHub Sponsors](https://github.com/sponsors/Mahdi-zarei) or with a crypto donation to one of these addresses:
 
 | Coin | Network | Address |
 |:--|:--|:--|
@@ -81,6 +146,7 @@ If Throne is useful to you, you can support its development through [GitHub Spon
 
 ## Credits
 
+- Upstream [throneproj/Throne](https://github.com/throneproj/Throne) (GPL-3.0)
 - [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
 - [XTLS/Xray-core](https://github.com/xtls/xray-core)
 - [Qv2ray](https://github.com/Qv2ray/Qv2ray)

@@ -4,6 +4,7 @@ import curses
 import json
 import os
 import shutil
+import subprocess
 from zipfile import ZipFile
 from platform import machine
 from tempfile import TemporaryDirectory
