@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install, update, inspect, disarm, and uninstall helper for the ryzblack/Throne fork on Linux.
+# Install, update, manage dependencies, inspect, disarm, and uninstall helper
+# for the ryzblack/Throne fork on Linux (Debian, Arch, and Void Linux).
 set -euo pipefail
 
 REPO="${THRONE_REPO:-ryzblack/Throne}"
@@ -8,16 +9,26 @@ PREFIX="${THRONE_PREFIX:-/opt/Throne}"
 BIN_DIR="${THRONE_BIN_DIR:-/usr/local/bin}"
 DESKTOP_DIR="${THRONE_DESKTOP_DIR:-/usr/share/applications}"
 WORK_DIR="${THRONE_WORK_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/throne-fork-build}"
+OS_RELEASE_FILE="${THRONE_OS_RELEASE:-/etc/os-release}"
 MODE="auto"
 FROM_BUILD=""
 RELEASE_TAG=""
 PRERELEASE=0
 ENABLE_KS=0
 NO_SETUID=0
+AUTO_DEPS=1
+WITH_NAIVE=0
+DISTRO_OVERRIDE=""
+DRY_RUN=0
 ELEVATION="auto"
 PURGE_CONFIG=0
 ASSUME_YES=0
 STAGE_DIR=""
+
+SCRIPT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
 
 cleanup_stage() {
     if [[ -n "${STAGE_DIR:-}" && -d "$STAGE_DIR" ]]; then
@@ -25,11 +36,6 @@ cleanup_stage() {
     fi
 }
 trap cleanup_stage EXIT
-
-SCRIPT_DIR=""
-if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
-    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-fi
 
 log() {
     printf '[throne-fork] %s\n' "$*"
@@ -51,6 +57,7 @@ Usage: install_fork.sh <command> [options]
 Commands:
   install     Install this Throne fork (release archive, source build, or prebuilt directory)
   update      Update an existing installation while preserving ~/.config/Throne and setuid state
+  deps        Install build and runtime dependencies (Debian/Ubuntu/Kali, Arch, Void Linux)
   uninstall   Safely disarm persistent Kill Switch rules and remove installed files
   status      Show installed version, binary privileges, and OS Kill Switch firewall status
   disarm      Emergency Kill Switch recovery (runs ThroneCore --guard-disarm)
@@ -67,6 +74,10 @@ Options:
   --bin-dir <dir>                     Symlink directory for throne CLI (default: /usr/local/bin)
   --desktop-dir <dir>                 Directory for Throne.desktop (default: /usr/share/applications)
   --work-dir <dir>                    Build/cache directory for source builds
+  --distro <debian|arch|void>         Override Linux distribution detection for dependency installation
+  --no-deps                           Skip automatic system dependency installation in source mode
+  --with-naive                        Enable with_naive_outbound (requires Chromium Clang/LLD cronet toolchain)
+  --dry-run                           Print dependency commands without executing them
   --enable-ks                         Set setuid-root (04755) on ThroneCore for strict Kill Switch and TUN mode
   --no-setuid                         Keep ThroneCore non-setuid (0755) even on update
   --elevation <auto|pkexec|sudo|none> Privilege escalation method (default: auto)
@@ -74,13 +85,25 @@ Options:
   -y, --yes                           Skip confirmation prompts
 
 Examples:
+  ./script/install_fork.sh deps
   ./script/install_fork.sh install --enable-ks
+  ./script/install_fork.sh install --mode source --enable-ks
   ./script/install_fork.sh install --from-build /path/to/build --enable-ks
   ./script/install_fork.sh update
   ./script/install_fork.sh status
   ./script/install_fork.sh disarm
   ./script/install_fork.sh uninstall
 EOF
+}
+
+go_build_tags() {
+    # Omit with_naive_outbound by default on Linux: cronet-go's prebuilt libcronet.a contains
+    # Chromium LLVM ThinLTO bitcode that fails to link with standard GNU ld on Linux distros.
+    local tags="with_clash_api,with_quic,with_wireguard,with_utls,with_dhcp,with_tailscale,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0"
+    if [[ "$WITH_NAIVE" -eq 1 ]]; then
+        tags="${tags},with_naive_outbound"
+    fi
+    printf '%s\n' "$tags"
 }
 
 detect_arch() {
@@ -95,6 +118,68 @@ detect_arch() {
 
 require_cmd() {
     command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"
+}
+
+normalize_distro() {
+    local raw="${1,,}"
+    raw="${raw//\"/}"
+    raw="${raw//\'/}"
+    local token
+    for token in $raw; do
+        case "$token" in
+            debian|ubuntu|kali|linuxmint|pop|raspbian|devuan|elementary|zorin|mx)
+                echo "debian"
+                return 0
+                ;;
+            arch|archlinux|manjaro|endeavouros|cachyos|garuda|artix|arcolinux|steamos)
+                echo "arch"
+                return 0
+                ;;
+            void|voidlinux)
+                echo "void"
+                return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
+detect_distro() {
+    if [[ -n "$DISTRO_OVERRIDE" ]]; then
+        normalize_distro "$DISTRO_OVERRIDE" || die "Unsupported distribution '$DISTRO_OVERRIDE' (supported: debian, arch, void)."
+        return 0
+    fi
+
+    if [[ -r "$OS_RELEASE_FILE" ]]; then
+        local id_val="" id_like_val="" line
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            case "$line" in
+                ID=*) id_val="${line#ID=}" ;;
+                ID_LIKE=*) id_like_val="${line#ID_LIKE=}" ;;
+            esac
+        done < "$OS_RELEASE_FILE"
+
+        if [[ -n "$id_val" ]] && normalize_distro "$id_val"; then
+            return 0
+        fi
+        if [[ -n "$id_like_val" ]] && normalize_distro "$id_like_val"; then
+            return 0
+        fi
+    fi
+
+    # Fallback to package manager detection when /etc/os-release is missing or unrecognized.
+    if command -v apt-get >/dev/null 2>&1; then
+        echo "debian"
+        return 0
+    elif command -v pacman >/dev/null 2>&1; then
+        echo "arch"
+        return 0
+    elif command -v xbps-install >/dev/null 2>&1; then
+        echo "void"
+        return 0
+    fi
+
+    die "Could not detect a supported Linux distribution (supported: Debian/Ubuntu/Kali, Arch Linux, Void Linux)."
 }
 
 needs_root_for_path() {
@@ -164,12 +249,121 @@ run_privileged() {
     fi
 }
 
+install_system_deps() {
+    local family
+    family="$(detect_distro)"
+
+    local cmd=()
+    local pkgs=()
+    case "$family" in
+        debian)
+            pkgs=(
+                git curl unzip cmake ninja-build build-essential pkg-config
+                qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools
+                libx11-dev libxcb1-dev libgl-dev
+                golang-go protobuf-compiler nftables
+            )
+            cmd=(
+                bash -euo pipefail -c
+                'DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"'
+                _ "${pkgs[@]}"
+            )
+            ;;
+        arch)
+            pkgs=(
+                git curl unzip cmake ninja base-devel pkgconf
+                qt6-base qt6-tools libx11 libxcb
+                go protobuf nftables
+            )
+            cmd=(pacman -Sy --needed --noconfirm "${pkgs[@]}")
+            ;;
+        void)
+            pkgs=(
+                git curl unzip cmake ninja base-devel pkg-config
+                qt6-base-devel qt6-tools-devel qt6-tools
+                libX11-devel libxcb-devel MesaLib-devel
+                go protobuf nftables
+            )
+            cmd=(xbps-install -Sy "${pkgs[@]}")
+            ;;
+        *)
+            die "Unsupported distribution family: $family"
+            ;;
+    esac
+
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        printf '[dry-run][%s] %s\n' "$family" "${cmd[*]}"
+        return 0
+    fi
+
+    log "Installing build and runtime dependencies for $family (${#pkgs[@]} packages)..."
+    run_privileged 1 "${cmd[@]}"
+    log "Dependencies installed for $family."
+}
+
+has_qt6_cmake_configs() {
+    if [[ -n "${Qt6LinguistTools_DIR:-}" && -f "${Qt6LinguistTools_DIR}/Qt6LinguistToolsConfig.cmake" ]]; then
+        return 0
+    fi
+    local base
+    for base in \
+        /usr/lib/cmake \
+        /usr/lib64/cmake \
+        /usr/lib/x86_64-linux-gnu/cmake \
+        /usr/lib/aarch64-linux-gnu/cmake \
+        /usr/local/lib/cmake; do
+        if [[ -f "$base/Qt6/Qt6Config.cmake" && -f "$base/Qt6LinguistTools/Qt6LinguistToolsConfig.cmake" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+ensure_source_build_deps() {
+    local missing=()
+    local tool
+    for tool in git curl cmake ninja go protoc; do
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            missing+=("$tool")
+        fi
+    done
+    if ! command -v c++ >/dev/null 2>&1 && ! command -v g++ >/dev/null 2>&1 && ! command -v clang++ >/dev/null 2>&1; then
+        missing+=("c++")
+    fi
+    if ! has_qt6_cmake_configs; then
+        missing+=("Qt6/Qt6LinguistTools")
+    fi
+
+    if [[ "${#missing[@]}" -eq 0 ]]; then
+        return 0
+    fi
+
+    if [[ "$AUTO_DEPS" -eq 1 ]]; then
+        log "Missing build dependencies detected (${missing[*]}). Installing automatically..."
+        install_system_deps
+    else
+        die "Missing build dependencies (${missing[*]}). Run './script/install_fork.sh deps' or omit --no-deps."
+    fi
+}
+
+ensure_go_proto_plugins() {
+    export PATH="$WORK_DIR/gopath/bin:$PATH"
+    if ! command -v protoc-gen-go >/dev/null 2>&1; then
+        log "Installing protoc-gen-go into $WORK_DIR/gopath/bin..."
+        go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+    fi
+    if ! command -v protoc-gen-go-grpc >/dev/null 2>&1; then
+        log "Installing protoc-gen-go-grpc into $WORK_DIR/gopath/bin..."
+        go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
+    fi
+}
+
 # Fetch matching Linux release metadata from GitHub Releases API (prints "<tag>|<url>" or empty).
 query_github_release() {
     local arch="$1"
     command -v python3 >/dev/null 2>&1 || return 1
     python3 - "$REPO" "$arch" "$RELEASE_TAG" "$PRERELEASE" <<'PY'
-import json, sys, urllib.request, urllib.error
+import json, sys, urllib.request
 
 repo, arch, wanted_tag, include_pre = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
 url = f"https://api.github.com/repos/{repo}/releases"
@@ -266,6 +460,8 @@ stage_from_source() {
     local is_update="$2"
     local repo_dir=""
 
+    ensure_source_build_deps
+
     require_cmd git
     require_cmd cmake
     require_cmd ninja
@@ -273,16 +469,15 @@ stage_from_source() {
     require_cmd protoc
     require_cmd curl
 
-    if ! command -v protoc-gen-go >/dev/null 2>&1 || ! command -v protoc-gen-go-grpc >/dev/null 2>&1; then
-        die "protoc-gen-go and protoc-gen-go-grpc must be installed and on PATH for source builds."
-    fi
-
     mkdir -p "$WORK_DIR/tmp" "$WORK_DIR/gopath" "$WORK_DIR/gocache" "$WORK_DIR/gomodcache"
     export TMPDIR="$WORK_DIR/tmp"
     export GOTMPDIR="$WORK_DIR/tmp"
     export GOPATH="$WORK_DIR/gopath"
     export GOCACHE="$WORK_DIR/gocache"
     export GOMODCACHE="$WORK_DIR/gomodcache"
+    export GOTOOLCHAIN="${GOTOOLCHAIN:-auto}"
+
+    ensure_go_proto_plugins
 
     if repo_dir="$(find_local_repo_root)"; then
         log "Using local repository checkout: $repo_dir"
@@ -321,10 +516,15 @@ stage_from_source() {
         protoc -I . --go_out=. --go-grpc_out=. libcore.proto
     )
 
-    log "Building ThroneCore (Go)..."
+    local tags
+    tags="$(go_build_tags)"
+    if [[ "$WITH_NAIVE" -eq 1 ]]; then
+        warn "Building with with_naive_outbound enabled; this requires a Chromium Clang/LLD cronet toolchain."
+    fi
+
+    log "Building ThroneCore (Go, tags: $tags)..."
     (
         cd "$repo_dir/core"
-        local tags="with_clash_api,with_quic,with_wireguard,with_utls,with_dhcp,with_tailscale,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_naive_outbound"
         local version_singbox
         version_singbox="$(go list -m -f '{{.Version}}' github.com/sagernet/sing-box)"
         CGO_ENABLED=1 go build \
@@ -343,7 +543,11 @@ stage_from_source() {
     fi
 
     log "Configuring and building Throne (C++/Qt6)..."
-    cmake -B "$cpp_out" -S "$repo_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release
+    local cmake_args=(-B "$cpp_out" -S "$repo_dir" -G Ninja "-DCMAKE_BUILD_TYPE=${THRONE_CMAKE_BUILD_TYPE:-Release}")
+    if [[ -n "${Qt6LinguistTools_DIR:-}" ]]; then
+        cmake_args+=("-DQt6LinguistTools_DIR=${Qt6LinguistTools_DIR}")
+    fi
+    cmake "${cmake_args[@]}"
     cmake --build "$cpp_out"
 
     mkdir -p "$stage_dir/payload"
@@ -600,13 +804,17 @@ rm -f "$bin_dir/throne" "$desktop_dir/Throne.desktop"
 }
 
 main() {
-    local cmd="${1:-help}"
-    if [[ $# -gt 0 ]]; then
-        shift
-    fi
+    local cmd=""
+    local print_go_tags=0
+    local print_distro=0
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            install|update|deps|uninstall|status|disarm|help)
+                [[ -z "$cmd" ]] || die "Multiple commands specified: $cmd and $1"
+                cmd="$1"
+                shift
+                ;;
             --mode) MODE="$2"; shift 2 ;;
             --from-build) FROM_BUILD="$2"; shift 2 ;;
             --repo) REPO="$2"; shift 2 ;;
@@ -617,6 +825,13 @@ main() {
             --bin-dir) BIN_DIR="$2"; shift 2 ;;
             --desktop-dir) DESKTOP_DIR="$2"; shift 2 ;;
             --work-dir) WORK_DIR="$2"; shift 2 ;;
+            --distro) DISTRO_OVERRIDE="$2"; shift 2 ;;
+            --os-release) OS_RELEASE_FILE="$2"; shift 2 ;;
+            --no-deps) AUTO_DEPS=0; shift ;;
+            --with-naive) WITH_NAIVE=1; shift ;;
+            --dry-run) DRY_RUN=1; shift ;;
+            --print-go-tags) print_go_tags=1; shift ;;
+            --print-distro) print_distro=1; shift ;;
             --enable-ks) ENABLE_KS=1; shift ;;
             --no-setuid) NO_SETUID=1; shift ;;
             --elevation) ELEVATION="$2"; shift 2 ;;
@@ -627,13 +842,24 @@ main() {
         esac
     done
 
+    if [[ "$print_go_tags" -eq 1 ]]; then
+        go_build_tags
+        exit 0
+    fi
+    if [[ "$print_distro" -eq 1 ]]; then
+        detect_distro
+        exit 0
+    fi
+
+    cmd="${cmd:-help}"
     case "$cmd" in
         install) perform_install_or_update "install" ;;
         update) perform_install_or_update "update" ;;
+        deps) install_system_deps ;;
         uninstall) cmd_uninstall ;;
         status) cmd_status ;;
         disarm) cmd_disarm ;;
-        help|-h|--help) usage ;;
+        help) usage ;;
         *) die "Unknown command: $cmd (use --help for usage)" ;;
     esac
 }

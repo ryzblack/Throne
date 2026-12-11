@@ -44,12 +44,12 @@ For full technical architecture, threat model, testing matrix, limitations, and 
 
 ## Installation & Updates (Linux)
 
-Use [script/install_fork.sh](script/install_fork.sh) to install, update, inspect, disarm, or uninstall this fork. It installs to `/opt/Throne`, links `/usr/local/bin/throne`, creates `/usr/share/applications/Throne.desktop`, preserves `~/.config/Throne` on updates, and requests elevation via Polkit (`pkexec`) or `sudo` only when needed.
+Use [script/install_fork.sh](script/install_fork.sh) to install dependencies, build/install, update, inspect, disarm, or uninstall this fork. It automatically detects **Debian/Ubuntu/Kali** (`apt-get`), **Arch Linux/derivatives** (`pacman`), and **Void Linux** (`xbps-install`) to install required build/runtime dependencies automatically, installs to `/opt/Throne`, links `/usr/local/bin/throne`, creates `/usr/share/applications/Throne.desktop`, preserves `~/.config/Throne` on updates, and requests elevation via Polkit (`pkexec`) or `sudo` only when needed.
 
 ### Quick install / update from GitHub
 
 ```bash
-# Install (uses GitHub Release if published, otherwise builds from source on branch dev)
+# Install (uses GitHub Release if published, otherwise installs missing deps and builds from source on branch dev)
 curl -fsSL https://raw.githubusercontent.com/ryzblack/Throne/dev/script/install_fork.sh | bash -s -- install --enable-ks
 
 # Update an existing installation (preserves ~/.config/Throne and setuid-root state)
@@ -62,7 +62,10 @@ curl -fsSL https://raw.githubusercontent.com/ryzblack/Throne/dev/script/install_
 git clone -b dev https://github.com/ryzblack/Throne.git
 cd Throne
 
-# Build from source and install with strict Kill Switch / TUN support (setuid-root ThroneCore)
+# Install build/runtime dependencies only (auto-detects Debian, Arch, or Void Linux)
+./script/install_fork.sh deps
+
+# Build from source (auto-installs missing deps) and install with strict Kill Switch / TUN support (setuid-root ThroneCore)
 ./script/install_fork.sh install --mode source --enable-ks
 
 # Or install already-built Throne and ThroneCore binaries directly
@@ -85,14 +88,18 @@ cd Throne
 ./script/install_fork.sh uninstall
 ```
 
-> **Tip**: Pass `--work-dir /path/on/large-disk` when building from source if `/` or `/tmp` has limited free space, or `--no-setuid` to install without setuid-root on `ThroneCore`. Run `./script/install_fork.sh --help` for all options.
+> **Tip**:
+> - Pass `--work-dir /path/on/large-disk` when building from source if `/` or `/tmp` has limited free space.
+> - Pass `--no-deps` to skip automatic system package installation, `--distro debian|arch|void` to override detection, or `--no-setuid` to install without setuid-root on `ThroneCore`.
+> - Standard Linux source builds omit `with_naive_outbound` (which requires Chromium's Clang/LLD `cronet-go` toolchain and fails with GNU `ld`); pass `--with-naive` only if that toolchain is configured.
+> - Run `./script/install_fork.sh --help` for all options.
 
-### Source build dependencies (Linux)
+### Supported auto-installed dependencies (Linux)
 
-- `cmake`, `ninja-build`, C++20 compiler (`g++` / `clang++`)
-- Qt 6 development libraries (`Widgets`, `Network`, `DBus`, `LinguistTools` / `qt6-l10n-tools`)
-- Go 1.27+, `protobuf-compiler` (`protoc`), `protoc-gen-go`, `protoc-gen-go-grpc`
-- `curl`, `git`
+- **Debian / Ubuntu / Kali** (`apt-get`): `git`, `curl`, `unzip`, `cmake`, `ninja-build`, `build-essential`, `pkg-config`, `qt6-base-dev`, `qt6-tools-dev`, `qt6-tools-dev-tools`, `qt6-l10n-tools`, `libx11-dev`, `libxcb1-dev`, `libgl-dev`, `golang-go`, `protobuf-compiler`, `nftables`
+- **Arch Linux / derivatives** (`pacman`): `git`, `curl`, `unzip`, `cmake`, `ninja`, `base-devel`, `pkgconf`, `qt6-base`, `qt6-tools`, `libx11`, `libxcb`, `go`, `protobuf`, `nftables`
+- **Void Linux** (`xbps-install`): `git`, `curl`, `unzip`, `cmake`, `ninja`, `base-devel`, `pkg-config`, `qt6-base-devel`, `qt6-tools-devel`, `qt6-tools`, `libX11-devel`, `libxcb-devel`, `MesaLib-devel`, `go`, `protobuf`, `nftables`
+- Go protobuf plugins (`protoc-gen-go`, `protoc-gen-go-grpc`) are auto-installed into `<work-dir>/gopath/bin` when absent.
 
 ### macOS & Windows
 
