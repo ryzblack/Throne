@@ -158,20 +158,62 @@ namespace GuiStartup {
 #endif
     }
 
+    void LoadUiFont() {
+        static const QStringList interResources = {
+            QStringLiteral(":/font/Inter-Regular.otf"),
+            QStringLiteral(":/font/Inter-Medium.otf"),
+            QStringLiteral(":/font/Inter-SemiBold.otf"),
+            QStringLiteral(":/font/Inter-Bold.otf"),
+            QStringLiteral(":/font/Inter-Italic.otf"),
+        };
+
+        QString primaryFamily;
+        for (const auto &resPath : interResources) {
+            const int fontId = QFontDatabase::addApplicationFont(resPath);
+            if (fontId < 0) {
+                qDebug() << "could not load UI font resource:" << resPath;
+                continue;
+            }
+            if (primaryFamily.isEmpty()) {
+                const QStringList families = QFontDatabase::applicationFontFamilies(fontId);
+                if (!families.isEmpty()) {
+                    primaryFamily = families.first();
+                }
+            }
+        }
+
+        if (!primaryFamily.isEmpty()) {
+            QFont appFont = QApplication::font();
+            appFont.setFamily(primaryFamily);
+            QApplication::setFont(appFont);
+        }
+    }
+
     void LoadEmojiFont() {
-#if !defined(Q_OS_MACOS) && (QT_VERSION >= QT_VERSION_CHECK(6,9,0))
-#ifdef Q_OS_WIN
-        int fontId = QFontDatabase::addApplicationFont(WinVersion::IsBuildNumGreaterOrEqual(BuildNumber::Windows_11_22H2) ? ":/font/notoEmoji" : ":/font/Twemoji");
-#else
-        int fontId = QFontDatabase::addApplicationFont(":/font/notoEmoji");
+#if QT_VERSION >= QT_VERSION_CHECK(6,9,0)
+        QStringList emojiFamilies;
+        // Prefer Twemoji COLRv0 on all platforms so country flags render in Twemoji style.
+        const int twemojiId = QFontDatabase::addApplicationFont(QStringLiteral(":/font/Twemoji"));
+        if (twemojiId >= 0) {
+            emojiFamilies.append(QFontDatabase::applicationFontFamilies(twemojiId));
+        } else {
+            qDebug() << "could not load Twemoji font!";
+        }
+#ifndef Q_OS_MACOS
+        // Keep Noto Color Emoji as secondary fallback for newer Unicode codepoints.
+        const int notoId = QFontDatabase::addApplicationFont(QStringLiteral(":/font/notoEmoji"));
+        if (notoId >= 0) {
+            for (const auto &family : QFontDatabase::applicationFontFamilies(notoId)) {
+                if (!emojiFamilies.contains(family)) {
+                    emojiFamilies.append(family);
+                }
+            }
+        }
 #endif
-        if (fontId >= 0)
-        {
-            QStringList fontFamilies = QFontDatabase::applicationFontFamilies(fontId);
-            QFontDatabase::setApplicationEmojiFontFamilies(fontFamilies);
-        } else
-        {
-            qDebug() << "could not load emoji font!";
+        if (!emojiFamilies.isEmpty()) {
+            QFontDatabase::setApplicationEmojiFontFamilies(emojiFamilies);
+        } else {
+            qDebug() << "could not load any emoji font!";
         }
 #endif
     }

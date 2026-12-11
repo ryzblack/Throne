@@ -36,6 +36,10 @@ This fork extends upstream [throneproj/Throne](https://github.com/throneproj/Thr
   and applies Throne's local routing instead.
 - **Non-destructive & fail-closed**: original provider JSON documents and subscriptions are never mutated (re-enabling restores provider routing without re-downloading), VLESS and other connection parameters remain intact, and malformed or ambiguous configs fail explicitly instead of falling back to direct egress.
 
+### 3. Bundled Inter UI Font & Twemoji Flag Style
+- **Inter UI typography**: bundles Inter 4.1 (`Regular`, `Medium`, `SemiBold`, `Bold`, `Italic`) as the default application UI font (with full Latin and Cyrillic coverage) while keeping the Settings font override intact.
+- **Twemoji flag & emoji style**: loads `TwemojiCOLR` as the primary application emoji font across Linux, Windows, and macOS so all country flags render consistently in Twemoji style (with Noto Color Emoji fallback on Linux/Windows).
+
 For full technical architecture, threat model, testing matrix, limitations, and rollback instructions, see [docs/FORK_FEATURES.md](docs/FORK_FEATURES.md).
 
 <p align="center">
@@ -162,4 +166,6 @@ If Throne is useful to you, you can support upstream development through [GitHub
 - [fkYAML](https://github.com/fktn-k/fkYAML)
 - [quirc](https://github.com/dlbeer/quirc)
 - [srombauts/sqlitecpp](https://github.com/srombauts/sqlitecpp)
+- [Inter](https://rsms.me/inter/) (SIL Open Font License 1.1)
+- [Twemoji](https://github.com/twitter/twemoji) / `TwemojiCOLR` (CC-BY 4.0)
 - Service logos: [Simple Icons](https://github.com/simple-icons/simple-icons), [theSVG](https://github.com/glincker/thesvg) and [selfh.st/icons](https://github.com/selfhst/icons) (CC BY 4.0)

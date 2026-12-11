@@ -15,6 +15,8 @@ namespace GuiStartup {
     // No-op off macOS.
     void InstallMacOpenEventFilter(QApplication &app);
 
+    void LoadUiFont();
+
     void LoadEmojiFont();
 
     void HandleLaunchLine(QLocalSocket *socket, const QString &line);

@@ -746,10 +746,15 @@ set(PROJECT_SOURCES
         src/ui/app/dialog_update.cpp
 )
 
-if (NOT APPLE AND Qt6_VERSION VERSION_GREATER_EQUAL 6.9.0)
-    list(APPEND PROJECT_SOURCES res/EmojiFont.qrc)
-    if (WIN32)
-        list(APPEND PROJECT_SOURCES res/EmojiFontWin.qrc)
+list(APPEND PROJECT_SOURCES res/InterFont.qrc)
+set_property(SOURCE res/InterFont.qrc
+        PROPERTY AUTORCC_OPTIONS "--compress-algo;zlib;--compress;9;--threshold;5")
+
+if (Qt6_VERSION VERSION_GREATER_EQUAL 6.9.0)
+    # Bundle Twemoji COLRv0 on all platforms so country flags and emoji render in Twemoji style.
+    list(APPEND PROJECT_SOURCES res/EmojiFontWin.qrc)
+    if (NOT APPLE)
+        list(APPEND PROJECT_SOURCES res/EmojiFont.qrc)
     endif ()
     # rcc's default threshold leaves these TTFs uncompressed.
     set_property(SOURCE res/EmojiFont.qrc res/EmojiFontWin.qrc

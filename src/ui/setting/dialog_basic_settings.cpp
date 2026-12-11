@@ -317,6 +317,7 @@ DialogBasicSettings::DialogBasicSettings(QWidget *parent)
     CACHE.font_size = snapshot_.font_size;
     CACHE.openTheme = themeManager()->current_theme;
     CACHE.openFont = qApp->font();
+    ui->font->setCurrentFont(qApp->font());
     connect(ui->font, &QComboBox::currentTextChanged, this, [=,this](const QString &fontName) {
         auto font = qApp->font();
         font.setFamily(fontName);

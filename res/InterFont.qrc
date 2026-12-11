@@ -1,0 +1,9 @@
+<RCC>
+    <qresource prefix="/font">
+        <file alias="Inter-Regular.otf">font/Inter-Regular.otf</file>
+        <file alias="Inter-Medium.otf">font/Inter-Medium.otf</file>
+        <file alias="Inter-SemiBold.otf">font/Inter-SemiBold.otf</file>
+        <file alias="Inter-Bold.otf">font/Inter-Bold.otf</file>
+        <file alias="Inter-Italic.otf">font/Inter-Italic.otf</file>
+    </qresource>
+</RCC>
