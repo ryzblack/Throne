@@ -929,10 +929,6 @@ Outbound: %4</source>
         <translation>安全</translation>
     </message>
     <message>
-        <source>Block all traffic outside Throne while it runs, even with no profile on.</source>
-        <translation>在 Throne 运行时阻止所有外部流量，即使没有配置档开启也如此。</translation>
-    </message>
-    <message>
         <source>Kill switch</source>
         <translation>急停开关</translation>
     </message>
@@ -1496,6 +1492,44 @@ Included: %2</source>
     <message>
         <source>Log lines matching this regular expression are dropped before they reach the log.</source>
         <translation>匹配这个正则表达式的日志行将会在到达日志前被丢弃。</translation>
+    </message>
+    <message>
+        <source>Enable Kill Switch</source>
+        <translation>启用 Kill Switch</translation>
+    </message>
+    <message>
+        <source>Enable strict Kill Switch</source>
+        <translation>启用严格 Kill Switch</translation>
+    </message>
+    <message>
+        <source>OS firewall status: %1</source>
+        <translation>系统防火墙状态：%1</translation>
+    </message>
+    <message>
+        <source>Requires Tun mode and administrator/root privileges. Emergency access recovery: %1</source>
+        <translation>需要 Tun 模式和管理员/root 权限。紧急网络恢复：%1</translation>
+    </message>
+    <message>
+        <source>Status: Disabled</source>
+        <translation>状态：已禁用</translation>
+    </message>
+    <message>
+        <source>Strict Kill Switch blocks all IPv4, IPv6, and DNS traffic outside the VPN tunnel, including LAN and local direct routing rules.
+
+Blocking stays active even when you disconnect, close, or crash Throne until you explicitly disable Kill Switch. System proxy alone does not provide a system tunnel; enable Tun mode for protected internet access.
+
+If you cannot reopen Throne, restore network access with:
+%1</source>
+        <translation>严格 Kill Switch 会阻止 VPN 隧道之外的所有 IPv4、IPv6 和 DNS 流量，包括局域网和本地直连规则。
+
+即使断开连接、关闭或崩溃 Throne，阻止状态也会持续生效，直到您显式关闭 Kill Switch。仅系统代理无法提供系统级隧道；请启用 Tun 模式以获得受保护的网络访问。
+
+如果无法重新打开 Throne，可使用以下命令恢复网络访问：
+%1</translation>
+    </message>
+    <message>
+        <source>Strict Kill Switch: block all IPv4, IPv6, and DNS traffic outside the VPN tunnel, including LAN and local direct rules. Remains active across disconnect, GUI exit, and crash until explicitly disabled.</source>
+        <translation>严格 Kill Switch：阻止 VPN 隧道之外的所有 IPv4、IPv6 和 DNS 流量，包括局域网和本地直连规则。在断开连接、退出界面或崩溃后仍保持生效，直到显式关闭。</translation>
     </message>
 </context>
 <context>
@@ -4012,6 +4046,34 @@ A domain listed with only one address family is answered NXDOMAIN for the other,
     <message>
         <source>Manage IP lists</source>
         <translation>管理 IP 列表</translation>
+    </message>
+    <message>
+        <source>Apply routing rules shipped by subscription providers and provider full JSON configs. When unchecked, Throne ignores provider routing rules and uses your local routing profile without modifying the original JSON or breaking subscription updates.</source>
+        <translation>应用订阅提供方和完整 JSON 配置中的路由规则。取消勾选后，Throne 会忽略提供方的路由规则并使用本地路由配置，同时保留原始 JSON 且不影响订阅更新。</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>默认</translation>
+    </message>
+    <message>
+        <source>Effective policy: local Throne routing only (&quot;%1&quot;); provider routing rules from subscriptions and JSON configs are ignored, original JSON is preserved.</source>
+        <translation>当前生效策略：仅使用 Throne 本地路由（“%1”）；已忽略订阅和 JSON 配置中的提供方路由规则，原始 JSON 已保留。</translation>
+    </message>
+    <message>
+        <source>Effective policy: provider routing rules apply when provided by subscriptions or full JSON configs (fallback: &quot;%1&quot;).</source>
+        <translation>当前生效策略：当订阅或完整 JSON 配置提供路由规则时优先应用（回退：“%1”）。</translation>
+    </message>
+    <message>
+        <source>Provider Routing</source>
+        <translation>提供方路由</translation>
+    </message>
+    <message>
+        <source>Reconnect required to apply this change.</source>
+        <translation>需要重新连接以应用此更改。</translation>
+    </message>
+    <message>
+        <source>Use provider routing</source>
+        <translation>使用提供方路由</translation>
     </message>
 </context>
 <context>
@@ -9313,10 +9375,6 @@ Close without saving?</source>
         <translation>双击或按 Enter 键选取一个配置档；按 Esc 取消。</translation>
     </message>
     <message>
-        <source>Kill switch: not active</source>
-        <translation>急停开关: 未激活</translation>
-    </message>
-    <message>
         <source>Disconnecting</source>
         <translation>正在断开连接</translation>
     </message>
@@ -9877,6 +9935,40 @@ Error: %2</source>
     <message>
         <source>Compound test finished!</source>
         <translation>组合测试完成！</translation>
+    </message>
+    <message>
+        <source>Kill switch: arming</source>
+        <translation>Kill Switch：正在启用</translation>
+    </message>
+    <message>
+        <source>Kill switch: blocked</source>
+        <translation>Kill Switch：已阻止</translation>
+    </message>
+    <message>
+        <source>Kill switch: disarming</source>
+        <translation>Kill Switch：正在关闭</translation>
+    </message>
+    <message>
+        <source>Kill switch: error</source>
+        <translation>Kill Switch：错误</translation>
+    </message>
+    <message>
+        <source>Kill switch: protected</source>
+        <translation>Kill Switch：受保护</translation>
+    </message>
+    <message>
+        <source>Persistent Kill Switch firewall rules from a previous session are still blocking traffic, while the Kill Switch setting is off. Disable Kill Switch to remove those rules, or recover manually:
+%1</source>
+        <translation>检测到上次会话残留的持久化 Kill Switch 防火墙规则仍在阻止流量，但当前 Kill Switch 设置为关闭。请关闭 Kill Switch 以清除规则，或手动恢复：
+%1</translation>
+    </message>
+    <message>
+        <source>[Kill switch] Not starting %1: persistent Kill Switch firewall rules are still active in the OS; disable or disarm Kill Switch first.</source>
+        <translation>[Kill switch] 未启动 %1：系统中仍有持久化的 Kill Switch 防火墙规则生效，请先关闭或解除 Kill Switch。</translation>
+    </message>
+    <message>
+        <source>[Kill switch] Protection lost while connected; stopping the running profile.</source>
+        <translation>[Kill switch] 连接期间保护已失效；正在停止当前运行的配置。</translation>
     </message>
 </context>
 <context>
@@ -13187,20 +13279,12 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>详情: %1</translation>
     </message>
     <message>
-        <source>[Kill switch] Off.</source>
-        <translation>[急停开关] 关闭。</translation>
-    </message>
-    <message>
         <source>[Kill switch] Allowing the extra core %1.</source>
         <translation>[急停开关] 允许附加核心 %1。</translation>
     </message>
     <message>
         <source>[Kill switch] Warning: %1</source>
         <translation>[急停开关] 警告: %1</translation>
-    </message>
-    <message>
-        <source>[Kill switch] On: only traffic through Throne can leave this device.</source>
-        <translation>[急停开关] 开启: 只有通过 Throne 的流量才能离开这个设备。</translation>
     </message>
     <message>
         <source>[Kill switch] New settings applied.</source>
@@ -13243,8 +13327,68 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>[急停开关] 正在再次启动...</translation>
     </message>
     <message>
-        <source>[Kill switch] Not active: %1</source>
-        <translation>[急停开关] 未激活: %1</translation>
+        <source>Arming (verifying OS firewall)...</source>
+        <translation>正在启用（验证系统防火墙）...</translation>
+    </message>
+    <message>
+        <source>Blocked (core cannot adopt guard group; profiles refused)</source>
+        <translation>已阻止（核心无法切换到保护组；已拒绝启动配置）</translation>
+    </message>
+    <message>
+        <source>Blocked (external traffic blocked; connect in Tun mode for protected access)</source>
+        <translation>已阻止（外部流量已拦截；请使用 Tun 模式连接以获得受保护访问）</translation>
+    </message>
+    <message>
+        <source>Blocked (persistent OS rules active while Kill Switch setting is off)</source>
+        <translation>已阻止（Kill Switch 设置已关闭但系统持久规则仍处于活动状态）</translation>
+    </message>
+    <message>
+        <source>Disabled</source>
+        <translation>已禁用</translation>
+    </message>
+    <message>
+        <source>Disarming (removing Throne firewall rules)...</source>
+        <translation>正在解除（移除 Throne 防火墙规则）...</translation>
+    </message>
+    <message>
+        <source>Error: %1</source>
+        <translation>错误：%1</translation>
+    </message>
+    <message>
+        <source>Protected (VPN tunnel active, leaks blocked)</source>
+        <translation>受保护（VPN 隧道已建立，已拦截泄漏）</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation>未知</translation>
+    </message>
+    <message>
+        <source>[Kill switch] Active OS firewall rules from a previous session were detected. Traffic remains blocked until you disable the kill switch or run: %1</source>
+        <translation>[Kill switch] 检测到上次会话遗留的系统防火墙规则。流量将继续保持阻止状态，直到您关闭 Kill Switch 或运行：%1</translation>
+    </message>
+    <message>
+        <source>[Kill switch] Error (%1): %2</source>
+        <translation>[Kill switch] 错误 (%1)：%2</translation>
+    </message>
+    <message>
+        <source>[Kill switch] Off: Throne firewall rules removed.</source>
+        <translation>[Kill switch] 已关闭：已移除 Throne 防火墙规则。</translation>
+    </message>
+    <message>
+        <source>[Kill switch] On (strict mode): only traffic through Throne can leave this device.</source>
+        <translation>[Kill switch] 已开启（严格模式）：仅允许经过 Throne 的流量离开本设备。</translation>
+    </message>
+    <message>
+        <source>disarming the kill switch did not finish within %1 seconds</source>
+        <translation>解除 Kill Switch 在 %1 秒内未完成</translation>
+    </message>
+    <message>
+        <source>disarming the kill switch failed with exit code %1</source>
+        <translation>解除 Kill Switch 失败，退出码 %1</translation>
+    </message>
+    <message>
+        <source>the kill switch process crashed while disarming</source>
+        <translation>解除 Kill Switch 期间保护进程崩溃</translation>
     </message>
 </context>
 <context>
@@ -15646,6 +15790,102 @@ Remove that endpoint from this routing profile as well?</source>
     <message>
         <source>sing-box&apos;s SOCKS outbound cannot run over TLS.</source>
         <translation>sing-box 的 SOCKS 出站无法通过 TLS 运行。</translation>
+    </message>
+    <message>
+        <source>&quot;%1&quot; must be a JSON array.</source>
+        <translation>“%1” 必须是 JSON 数组。</translation>
+    </message>
+    <message>
+        <source>&quot;%1[%2]&quot; is missing a &quot;type&quot; field.</source>
+        <translation>“%1[%2]” 缺少 &quot;type&quot; 字段。</translation>
+    </message>
+    <message>
+        <source>&quot;%1[%2]&quot; must be a JSON object.</source>
+        <translation>“%1[%2]” 必须是 JSON 对象。</translation>
+    </message>
+    <message>
+        <source>Cannot reliably separate provider routing from Xray config: multiple proxy outbounds exist and the first outbound is not a proxy.</source>
+        <translation>无法可靠地将提供方路由与 Xray 配置分离：存在多个代理出站且第一个出站不是代理。</translation>
+    </message>
+    <message>
+        <source>Cannot reliably separate provider routing: configuration defines multiple independent proxy outbounds without a single default proxy.</source>
+        <translation>无法可靠地将提供方路由分离：配置定义了多个独立的代理出站且没有单一默认代理。</translation>
+    </message>
+    <message>
+        <source>Custom Xray config &quot;outbounds[%1]&quot; is missing &quot;protocol&quot;.</source>
+        <translation>自定义 Xray 配置 &quot;outbounds[%1]&quot; 缺少 &quot;protocol&quot;。</translation>
+    </message>
+    <message>
+        <source>Custom Xray config &quot;outbounds[%1]&quot; must be a JSON object.</source>
+        <translation>自定义 Xray 配置 &quot;outbounds[%1]&quot; 必须是 JSON 对象。</translation>
+    </message>
+    <message>
+        <source>Custom Xray config contains no VPN proxy outbound; refusing to fall back to direct egress.</source>
+        <translation>自定义 Xray 配置不包含 VPN 代理出站；拒绝回退到直连出口。</translation>
+    </message>
+    <message>
+        <source>Custom Xray config has no &quot;outbounds&quot; list.</source>
+        <translation>自定义 Xray 配置缺少 &quot;outbounds&quot; 列表。</translation>
+    </message>
+    <message>
+        <source>Custom Xray full config is not valid JSON.</source>
+        <translation>自定义 Xray 完整配置不是有效的 JSON。</translation>
+    </message>
+    <message>
+        <source>Duplicate outbound/endpoint tag &quot;%1&quot; in provider configuration.</source>
+        <translation>提供方配置中存在重复的出站/端点标签 “%1”。</translation>
+    </message>
+    <message>
+        <source>Outbound &quot;%1&quot; detours through non-proxy outbound &quot;%2&quot;.</source>
+        <translation>出站 “%1” 通过非代理出站 “%2” 转发。</translation>
+    </message>
+    <message>
+        <source>Outbound &quot;%1&quot; references missing detour &quot;%2&quot;.</source>
+        <translation>出站 “%1” 引用了不存在的 detour “%2”。</translation>
+    </message>
+    <message>
+        <source>Provider configuration contains no VPN proxy outbound; refusing to fall back to direct egress.</source>
+        <translation>提供方配置不包含 VPN 代理出站；拒绝回退到直连出口。</translation>
+    </message>
+    <message>
+        <source>Provider configuration route.final references unknown outbound &quot;%1&quot;.</source>
+        <translation>提供方配置的 route.final 引用了未知出站 “%1”。</translation>
+    </message>
+    <message>
+        <source>Provider sing-box configuration has no outbounds or endpoints.</source>
+        <translation>提供方 sing-box 配置缺少 outbounds 或 endpoints。</translation>
+    </message>
+    <message>
+        <source>Provider sing-box configuration is empty or not valid JSON.</source>
+        <translation>提供方 sing-box 配置为空或不是有效的 JSON。</translation>
+    </message>
+    <message>
+        <source>Provider sing-box proxy outbound has no tag; cannot enforce Kill Switch routing.</source>
+        <translation>提供方 sing-box 代理出站缺少标签；无法强制执行 Kill Switch 路由。</translation>
+    </message>
+    <message>
+        <source>Proxy group &quot;%1&quot; contains no VPN proxy outbounds after stripping provider policy.</source>
+        <translation>移除提供方策略后，代理组 “%1” 中不包含任何 VPN 代理出站。</translation>
+    </message>
+    <message>
+        <source>Proxy group &quot;%1&quot; has no member outbounds.</source>
+        <translation>代理组 “%1” 没有成员出站。</translation>
+    </message>
+    <message>
+        <source>Proxy group &quot;%1&quot; references unknown outbound &quot;%2&quot;.</source>
+        <translation>代理组 “%1” 引用了未知出站 “%2”。</translation>
+    </message>
+    <message>
+        <source>Raw routing profile is not a valid JSON object</source>
+        <translation>原始路由配置不是有效的 JSON 对象</translation>
+    </message>
+    <message>
+        <source>Removed provider non-proxy member &quot;%1&quot; from group &quot;%2&quot;.</source>
+        <translation>已从组 “%2” 中移除提供方的非代理成员 “%1”。</translation>
+    </message>
+    <message>
+        <source>Xray outbound &quot;%1&quot; references missing dialerProxy &quot;%2&quot;.</source>
+        <translation>Xray 出站 “%1” 引用了不存在的 dialerProxy “%2”。</translation>
     </message>
 </context>
 <context>

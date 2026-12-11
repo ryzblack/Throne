@@ -4139,6 +4139,10 @@ A domain listed with only one address family is answered NXDOMAIN for the other,
         <source>Manage IP lists</source>
         <translation>Управление списками IP</translation>
     </message>
+    <message>
+        <source>Default</source>
+        <translation>По умолчанию</translation>
+    </message>
 </context>
 <context>
     <name>DialogOtpManager</name>
@@ -8727,10 +8731,6 @@ URL: %2</translation>
     <message>
         <source>Double-click or press Enter to pick a profile; Esc to cancel.</source>
         <translation>Дважды кликните или нажмите Enter для выбора профиля; Esc для отмены.</translation>
-    </message>
-    <message>
-        <source>Kill switch: not active</source>
-        <translation>Kill switch: не активен</translation>
     </message>
     <message>
         <source>Connect OK</source>
@@ -13379,10 +13379,6 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>Подробности: %1</translation>
     </message>
     <message>
-        <source>[Kill switch] Off.</source>
-        <translation>[Kill switch] Выключен.</translation>
-    </message>
-    <message>
         <source>[Kill switch] Off: Throne firewall rules removed.</source>
         <translation>[Kill switch] Выключен: правила брандмауэра Throne удалены.</translation>
     </message>
@@ -13431,10 +13427,6 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>[Kill switch] Предупреждение: %1</translation>
     </message>
     <message>
-        <source>[Kill switch] On: only traffic through Throne can leave this device.</source>
-        <translation>[Kill switch] Включен: покинуть это устройство может только трафик через Throne.</translation>
-    </message>
-    <message>
         <source>[Kill switch] New settings applied.</source>
         <translation>[Kill switch] Новые настройки применены.</translation>
     </message>
@@ -13475,8 +13467,28 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>[Kill switch] Повторный запуск...</translation>
     </message>
     <message>
-        <source>[Kill switch] Not active: %1</source>
-        <translation>[Kill switch] Не активен: %1</translation>
+        <source>Unknown</source>
+        <translation>Неизвестно</translation>
+    </message>
+    <message>
+        <source>[Kill switch] Active OS firewall rules from a previous session were detected. Traffic remains blocked until you disable the kill switch or run: %1</source>
+        <translation>[Kill switch] Обнаружены активные правила брандмауэра ОС от предыдущей сессии. Трафик остаётся заблокированным до отключения Kill Switch или выполнения: %1</translation>
+    </message>
+    <message>
+        <source>[Kill switch] Error (%1): %2</source>
+        <translation>[Kill switch] Ошибка (%1): %2</translation>
+    </message>
+    <message>
+        <source>disarming the kill switch did not finish within %1 seconds</source>
+        <translation>снятие Kill Switch не завершилось за %1 сек.</translation>
+    </message>
+    <message>
+        <source>disarming the kill switch failed with exit code %1</source>
+        <translation>снятие Kill Switch завершилось с кодом %1</translation>
+    </message>
+    <message>
+        <source>the kill switch process crashed while disarming</source>
+        <translation>процесс Kill Switch аварийно завершился при снятии защиты</translation>
     </message>
 </context>
 <context>
@@ -15896,6 +15908,102 @@ Remove that endpoint from this routing profile as well?</source>
     <message>
         <source>sing-box&apos;s SOCKS outbound cannot run over TLS.</source>
         <translation>SOCKS outbound в sing-box не может работать поверх TLS.</translation>
+    </message>
+    <message>
+        <source>&quot;%1&quot; must be a JSON array.</source>
+        <translation>Поле &quot;%1&quot; должно быть JSON-массивом.</translation>
+    </message>
+    <message>
+        <source>&quot;%1[%2]&quot; is missing a &quot;type&quot; field.</source>
+        <translation>В &quot;%1[%2]&quot; отсутствует поле &quot;type&quot;.</translation>
+    </message>
+    <message>
+        <source>&quot;%1[%2]&quot; must be a JSON object.</source>
+        <translation>Элемент &quot;%1[%2]&quot; должен быть JSON-объектом.</translation>
+    </message>
+    <message>
+        <source>Cannot reliably separate provider routing from Xray config: multiple proxy outbounds exist and the first outbound is not a proxy.</source>
+        <translation>Невозможно надёжно отделить маршрутизацию провайдера от конфигурации Xray: задано несколько прокси-outbounds, а первый outbound не является прокси.</translation>
+    </message>
+    <message>
+        <source>Cannot reliably separate provider routing: configuration defines multiple independent proxy outbounds without a single default proxy.</source>
+        <translation>Невозможно надёжно отделить маршрутизацию провайдера: конфигурация содержит несколько независимых прокси-outbounds без единого прокси по умолчанию.</translation>
+    </message>
+    <message>
+        <source>Custom Xray config &quot;outbounds[%1]&quot; is missing &quot;protocol&quot;.</source>
+        <translation>В пользовательской конфигурации Xray у &quot;outbounds[%1]&quot; отсутствует поле &quot;protocol&quot;.</translation>
+    </message>
+    <message>
+        <source>Custom Xray config &quot;outbounds[%1]&quot; must be a JSON object.</source>
+        <translation>В пользовательской конфигурации Xray элемент &quot;outbounds[%1]&quot; должен быть JSON-объектом.</translation>
+    </message>
+    <message>
+        <source>Custom Xray config contains no VPN proxy outbound; refusing to fall back to direct egress.</source>
+        <translation>Пользовательская конфигурация Xray не содержит VPN-прокси outbound; отказ от небезопасного прямого выхода.</translation>
+    </message>
+    <message>
+        <source>Custom Xray config has no &quot;outbounds&quot; list.</source>
+        <translation>В пользовательской конфигурации Xray отсутствует список &quot;outbounds&quot;.</translation>
+    </message>
+    <message>
+        <source>Custom Xray full config is not valid JSON.</source>
+        <translation>Пользовательская полная конфигурация Xray не является корректным JSON.</translation>
+    </message>
+    <message>
+        <source>Duplicate outbound/endpoint tag &quot;%1&quot; in provider configuration.</source>
+        <translation>Повторяющийся тег outbound/endpoint &quot;%1&quot; в конфигурации провайдера.</translation>
+    </message>
+    <message>
+        <source>Outbound &quot;%1&quot; detours through non-proxy outbound &quot;%2&quot;.</source>
+        <translation>Outbound &quot;%1&quot; использует detour через непрокси-outbound &quot;%2&quot;.</translation>
+    </message>
+    <message>
+        <source>Outbound &quot;%1&quot; references missing detour &quot;%2&quot;.</source>
+        <translation>Outbound &quot;%1&quot; ссылается на отсутствующий detour &quot;%2&quot;.</translation>
+    </message>
+    <message>
+        <source>Provider configuration contains no VPN proxy outbound; refusing to fall back to direct egress.</source>
+        <translation>Конфигурация провайдера не содержит VPN-прокси outbound; отказ от небезопасного прямого выхода.</translation>
+    </message>
+    <message>
+        <source>Provider configuration route.final references unknown outbound &quot;%1&quot;.</source>
+        <translation>Поле route.final конфигурации провайдера ссылается на неизвестный outbound &quot;%1&quot;.</translation>
+    </message>
+    <message>
+        <source>Provider sing-box configuration has no outbounds or endpoints.</source>
+        <translation>Конфигурация sing-box провайдера не содержит outbounds или endpoints.</translation>
+    </message>
+    <message>
+        <source>Provider sing-box configuration is empty or not valid JSON.</source>
+        <translation>Конфигурация sing-box провайдера пуста или не является корректным JSON.</translation>
+    </message>
+    <message>
+        <source>Provider sing-box proxy outbound has no tag; cannot enforce Kill Switch routing.</source>
+        <translation>У прокси-outbound в конфигурации sing-box провайдера отсутствует тег; невозможно применить маршрутизацию Kill Switch.</translation>
+    </message>
+    <message>
+        <source>Proxy group &quot;%1&quot; contains no VPN proxy outbounds after stripping provider policy.</source>
+        <translation>Группа прокси &quot;%1&quot; не содержит VPN-прокси outbounds после удаления правил провайдера.</translation>
+    </message>
+    <message>
+        <source>Proxy group &quot;%1&quot; has no member outbounds.</source>
+        <translation>Группа прокси &quot;%1&quot; не содержит участников outbounds.</translation>
+    </message>
+    <message>
+        <source>Proxy group &quot;%1&quot; references unknown outbound &quot;%2&quot;.</source>
+        <translation>Группа прокси &quot;%1&quot; ссылается на неизвестный outbound &quot;%2&quot;.</translation>
+    </message>
+    <message>
+        <source>Raw routing profile is not a valid JSON object</source>
+        <translation>Сырой профиль маршрутизации не является корректным JSON-объектом</translation>
+    </message>
+    <message>
+        <source>Removed provider non-proxy member &quot;%1&quot; from group &quot;%2&quot;.</source>
+        <translation>Удалён непрокси-участник провайдера &quot;%1&quot; из группы &quot;%2&quot;.</translation>
+    </message>
+    <message>
+        <source>Xray outbound &quot;%1&quot; references missing dialerProxy &quot;%2&quot;.</source>
+        <translation>Outbound Xray &quot;%1&quot; ссылается на отсутствующий dialerProxy &quot;%2&quot;.</translation>
     </message>
 </context>
 <context>

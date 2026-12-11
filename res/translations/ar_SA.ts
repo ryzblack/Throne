@@ -933,10 +933,6 @@ Outbound: %4</source>
         <translation>الأمان</translation>
     </message>
     <message>
-        <source>Block all traffic outside Throne while it runs, even with no profile on.</source>
-        <translation>حظر كل حركة البيانات خارج Throne أثناء تشغيله، حتى إن لم يكن أي ملف تعريف مفعّلًا.</translation>
-    </message>
-    <message>
         <source>Kill switch</source>
         <translation>مفتاح الإيقاف الطارئ</translation>
     </message>
@@ -9458,10 +9454,6 @@ Close without saving?</source>
         <translation>انقر نقرًا مزدوجًا أو اضغط Enter لاختيار ملف تعريف، أو Esc للإلغاء.</translation>
     </message>
     <message>
-        <source>Kill switch: not active</source>
-        <translation>مفتاح الإيقاف الطارئ: غير نشط</translation>
-    </message>
-    <message>
         <source>Disconnecting</source>
         <translation>جارٍ قطع الاتصال</translation>
     </message>
@@ -13418,20 +13410,12 @@ Remove that endpoint from this routing profile as well?</source>
         <translation>التفاصيل: %1</translation>
     </message>
     <message>
-        <source>[Kill switch] Off.</source>
-        <translation>[مفتاح الإيقاف الطارئ] متوقف.</translation>
-    </message>
-    <message>
         <source>[Kill switch] Allowing the extra core %1.</source>
         <translation>[مفتاح الإيقاف الطارئ] السماح بالنواة الإضافية %1.</translation>
     </message>
     <message>
         <source>[Kill switch] Warning: %1</source>
         <translation>[مفتاح الإيقاف الطارئ] تحذير: %1</translation>
-    </message>
-    <message>
-        <source>[Kill switch] On: only traffic through Throne can leave this device.</source>
-        <translation>[مفتاح الإيقاف الطارئ] مفعّل: لا يمكن أن تغادر هذا الجهاز إلا حركة البيانات عبر Throne.</translation>
     </message>
     <message>
         <source>[Kill switch] New settings applied.</source>
@@ -13472,10 +13456,6 @@ Remove that endpoint from this routing profile as well?</source>
     <message>
         <source>[Kill switch] Starting it again...</source>
         <translation>[مفتاح الإيقاف الطارئ] جارٍ تشغيله مجددًا...</translation>
-    </message>
-    <message>
-        <source>[Kill switch] Not active: %1</source>
-        <translation>[مفتاح الإيقاف الطارئ] غير نشط: %1</translation>
     </message>
 </context>
 <context>

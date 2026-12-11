@@ -1531,7 +1531,7 @@
              <bool>true</bool>
             </property>
             <property name="colorRole" stdset="0">
-             <string>muted</string>
+             <string notr="true">muted</string>
             </property>
            </widget>
           </item>
@@ -1547,7 +1547,7 @@
              <set>Qt::TextInteractionFlag::TextSelectableByMouse</set>
             </property>
             <property name="colorRole" stdset="0">
-             <string>muted</string>
+             <string notr="true">muted</string>
             </property>
            </widget>
           </item>
