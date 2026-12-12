@@ -15,6 +15,7 @@ namespace Configs
         Resolve,
         DnsHijack,
         DnsInboundReject,
+        LanBypass,
         AdBlock,
         EndpointGate,
         L3Bridge,

@@ -23,8 +23,10 @@ This fork extends upstream Throne (`dev` @ `8ef707e1`) with two independent, opt
   - `ThroneCore` process identity (`GID 0x7448524F` + conntrack label bit 127 on Linux/macOS; `ALE_APP_ID` on Windows) strictly for tunnel establishment.
   - Minimal link-layer address acquisition (DHCPv4 68->67, DHCPv6 546->547, ICMPv6 NDP/MLD types 130–137 & 143, IGMPv4) so network switches and sleep/wake recover link connectivity without leaking user traffic.
   - Optional reply packets for Throne Remote API TCP port when explicitly enabled.
-  - **LAN is NOT automatically allowed** in strict mode (`allow_lan: false`).
-  - **User and provider `direct` rules do NOT bypass Kill Switch**: when `kill_switch` is enabled, config generation overrides user/provider `direct` route rules, `final: direct`, `direct` DNS rules, `l3-direct` bridge, and non-loopback TUN private/direct route exclusions so traffic and DNS go through the VPN tunnel (`proxy` / `dns-remote`).
+  - **Bypass LAN (`Tun Settings -> Private Range Bypass`, `disable_private_range_bypass`)**:
+    - When disabled (`disable_private_range_bypass == true`), LAN is completely blocked (`allow_lan: false`) and only loopback remains local.
+    - When enabled (`disable_private_range_bypass == false`), private LAN ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`) are allowed directly across TUN Mode, System Proxy/Mixed mode, and Kill Switch (independent of `use_provider_routing`), while **LAN DNS (TCP/UDP ports `53` and `853`) and all external internet traffic remain strictly blocked** by both the OS firewall and in-core DNS/route guards. Any non-private/public CIDR in `vpn_private_ranges` is ignored under Kill Switch.
+  - **User and provider external `direct` rules do NOT bypass Kill Switch**: when `kill_switch` is enabled, config generation overrides non-LAN user/provider `direct` route rules, `final: direct`, `direct` DNS rules, `l3-direct` bridge, and non-LAN TUN route exclusions so external traffic and DNS go through the VPN tunnel (`proxy` / `dns-remote`).
 - **Persistence & Lifecycle (`include/sys/KillSwitch.hpp`, `src/sys/KillSwitch.cpp`)**:
   - Confirmed 6-state lifecycle: `Disabled`, `Arming`, `Blocked`, `Protected`, `Disarming`, `Error`.
   - Monotonic generation tokens prevent stale asynchronous guard events from overriding active protection.

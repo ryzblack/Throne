@@ -57,12 +57,56 @@ namespace Configs::ProviderRouting {
             return lower == QLatin1String("freedom") || lower == QLatin1String("direct");
         }
 
+        bool isSubnetContainedIn(const QHostAddress &addr, int prefixLen, const char *parentCidr) {
+            const auto parent = QHostAddress::parseSubnet(QLatin1String(parentCidr));
+            if (parent.second < 0 || prefixLen < parent.second) return false;
+            if (addr.protocol() != parent.first.protocol()) return false;
+            return addr.isInSubnet(parent.first, parent.second);
+        }
+
         bool isLoopbackCidr(const QString &cidr) {
             const auto trimmed = cidr.trimmed();
             if (trimmed.isEmpty()) return false;
             const auto parsed = QHostAddress::parseSubnet(trimmed);
             if (parsed.second < 0) return false;
-            return parsed.first.isLoopback();
+            return isSubnetContainedIn(parsed.first, parsed.second, "127.0.0.0/8")
+                   || isSubnetContainedIn(parsed.first, parsed.second, "::1/128");
+        }
+
+        QString normalizeCidrEntry(const QString &raw) {
+            const auto trimmed = raw.trimmed();
+            if (trimmed.isEmpty()) return {};
+            const auto parsed = QHostAddress::parseSubnet(trimmed);
+            if (parsed.second < 0 || parsed.first.isNull()) return {};
+            if (trimmed.contains(u'/')) {
+                return QStringLiteral("%1/%2").arg(parsed.first.toString()).arg(parsed.second);
+            }
+            const int bits = parsed.first.protocol() == QAbstractSocket::IPv6Protocol ? 128 : 32;
+            return QStringLiteral("%1/%2").arg(parsed.first.toString()).arg(bits);
+        }
+
+        bool isPrivateOnlyDirectRule(const RouteRule &rule) {
+            if (rule.invert) return false;
+            if (!rule.domain.isEmpty() || !rule.domain_suffix.isEmpty() || !rule.domain_keyword.isEmpty()
+                || !rule.domain_regex.isEmpty() || !rule.rule_set.isEmpty()) {
+                return false;
+            }
+            if (!rule.ip_is_private && rule.ip_cidr.isEmpty()) return false;
+            for (const auto &cidr : rule.ip_cidr) {
+                if (!IsPrivateLanCidr(cidr)) return false;
+            }
+            return true;
+        }
+
+        QStringList defaultStrictLanCidrs() {
+            return {
+                QStringLiteral("10.0.0.0/8"),
+                QStringLiteral("172.16.0.0/12"),
+                QStringLiteral("192.168.0.0/16"),
+                QStringLiteral("169.254.0.0/16"),
+                QStringLiteral("fc00::/7"),
+                QStringLiteral("fe80::/10"),
+            };
         }
 
         struct SingBoxNode {
@@ -449,7 +493,9 @@ namespace Configs::ProviderRouting {
         return result;
     }
 
-    SingBoxConfigResult EnforceKillSwitchOnSingBoxFullConfig(const QJsonObject &original) {
+    SingBoxConfigResult EnforceKillSwitchOnSingBoxFullConfig(const QJsonObject &original,
+                                                             bool allowLan,
+                                                             const QStringList &lanCidrs) {
         SingBoxConfigResult res;
         if (original.isEmpty()) {
             res.error = QCoreApplication::translate("Validation", "Provider sing-box configuration is empty or not valid JSON.");
@@ -462,9 +508,11 @@ namespace Configs::ProviderRouting {
         }
 
         QSet<QString> directTags;
+        QString firstDirectTag;
         for (const auto &node : idx.nodes) {
             if (isSingBoxDirectType(node.type) && !node.tag.isEmpty()) {
                 directTags.insert(node.tag);
+                if (firstDirectTag.isEmpty()) firstDirectTag = node.tag;
             }
         }
 
@@ -477,9 +525,14 @@ namespace Configs::ProviderRouting {
             return res;
         }
 
+        QStringList effectiveLanCidrs;
+        if (allowLan) {
+            effectiveLanCidrs = FilterEffectiveLanCidrs(lanCidrs.isEmpty() ? defaultStrictLanCidrs() : lanCidrs, true);
+        }
+
         QJsonObject cfg = original;
 
-        // Strip non-loopback route exclusions from any provider TUN inbound so LAN/direct IPs cannot bypass the tunnel.
+        // Strip public/non-allowed route exclusions from any provider TUN inbound so external IPs cannot bypass the tunnel.
         if (const auto inboundsVal = valueNamed(cfg, QLatin1String("inbounds")); inboundsVal.isArray()) {
             auto inbounds = inboundsVal.toArray();
             bool inboundsChanged = false;
@@ -491,16 +544,28 @@ namespace Configs::ProviderRouting {
                     removeAllNamed(inb, QLatin1String("route_exclude_address_set"));
                     inboundsChanged = true;
                 }
-                if (const auto exclVal = valueNamed(inb, QLatin1String("route_exclude_address")); exclVal.isArray()) {
-                    QJsonArray kept;
-                    for (const auto &entry : exclVal.toArray()) {
-                        if (isLoopbackCidr(entry.toString())) kept.append(entry);
+                QJsonArray kept;
+                QSet<QString> seen;
+                const auto appendUnique = [&](const QString &cidr) {
+                    if (cidr.isEmpty() || seen.contains(cidr)) return;
+                    seen.insert(cidr);
+                    kept.append(cidr);
+                };
+                const auto exclVal = valueNamed(inb, QLatin1String("route_exclude_address"));
+                const auto origExcl = exclVal.isArray() ? exclVal.toArray() : QJsonArray{};
+                for (const auto &entry : origExcl) {
+                    const auto s = entry.toString();
+                    if (isLoopbackCidr(s) || (allowLan && IsPrivateLanCidr(s))) {
+                        appendUnique(s);
                     }
-                    if (kept.size() != exclVal.toArray().size()) {
-                        removeAllNamed(inb, QLatin1String("route_exclude_address"));
-                        inb.insert(QStringLiteral("route_exclude_address"), kept);
-                        inboundsChanged = true;
-                    }
+                }
+                if (allowLan) {
+                    for (const auto &cidr : effectiveLanCidrs) appendUnique(cidr);
+                }
+                if (kept != origExcl) {
+                    removeAllNamed(inb, QLatin1String("route_exclude_address"));
+                    inb.insert(QStringLiteral("route_exclude_address"), kept);
+                    inboundsChanged = true;
                 }
                 inbounds[i] = inb;
             }
@@ -511,41 +576,88 @@ namespace Configs::ProviderRouting {
             }
         }
 
-        // Override direct route rules and direct route.final to the primary VPN outbound.
-        if (const auto routeVal = valueNamed(cfg, QLatin1String("route")); routeVal.isObject()) {
-            auto route = routeVal.toObject();
-            bool routeChanged = false;
-            if (const auto rulesVal = valueNamed(route, QLatin1String("rules")); rulesVal.isArray()) {
-                auto rules = rulesVal.toArray();
-                for (qsizetype i = 0; i < rules.size(); ++i) {
-                    if (!rules[i].isObject()) continue;
-                    auto rule = rules[i].toObject();
-                    const auto out = valueNamed(rule, QLatin1String("outbound")).toString();
-                    if (!out.isEmpty() && (directTags.contains(out) || out == QLatin1String("direct") || out == QLatin1String("l3-direct"))) {
-                        removeAllNamed(rule, QLatin1String("outbound"));
-                        rule.insert(QStringLiteral("outbound"), primaryTag);
-                        rules[i] = rule;
-                        routeChanged = true;
-                    }
+        // Ensure a direct outbound exists if Bypass LAN needs to route private ranges directly.
+        if (allowLan && !effectiveLanCidrs.isEmpty() && firstDirectTag.isEmpty()) {
+            firstDirectTag = QStringLiteral("throne-lan-direct");
+            while (idx.byTag.contains(firstDirectTag)) firstDirectTag += QLatin1Char('_');
+            auto outbounds = valueNamed(cfg, QLatin1String("outbounds")).toArray();
+            outbounds.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("direct")}, {QStringLiteral("tag"), firstDirectTag}});
+            removeAllNamed(cfg, QLatin1String("outbounds"));
+            cfg.insert(QStringLiteral("outbounds"), outbounds);
+            res.modified = true;
+        }
+
+        // Override provider direct route rules and direct route.final to the primary VPN outbound,
+        // then (when Bypass LAN is enabled) inject DNS-guarded private LAN direct rules.
+        QJsonObject route = valueNamed(cfg, QLatin1String("route")).isObject()
+            ? valueNamed(cfg, QLatin1String("route")).toObject()
+            : QJsonObject{};
+        bool routeChanged = !valueNamed(cfg, QLatin1String("route")).isObject();
+        QJsonArray rules = valueNamed(route, QLatin1String("rules")).isArray()
+            ? valueNamed(route, QLatin1String("rules")).toArray()
+            : QJsonArray{};
+        bool rulesChanged = false;
+        for (qsizetype i = 0; i < rules.size(); ++i) {
+            if (!rules[i].isObject()) continue;
+            auto rule = rules[i].toObject();
+            const auto out = valueNamed(rule, QLatin1String("outbound")).toString();
+            if (!out.isEmpty() && (directTags.contains(out) || out == QLatin1String("direct") || out == QLatin1String("l3-direct"))) {
+                removeAllNamed(rule, QLatin1String("outbound"));
+                rule.insert(QStringLiteral("outbound"), primaryTag);
+                rules[i] = rule;
+                rulesChanged = true;
+            }
+        }
+        if (allowLan && !effectiveLanCidrs.isEmpty()) {
+            QJsonArray nonLoopbackLanCidrs;
+            QJsonArray lanCidrsJson;
+            for (const auto &c : effectiveLanCidrs) {
+                lanCidrsJson.append(c);
+                if (!isLoopbackCidr(c)) nonLoopbackLanCidrs.append(c);
+            }
+            for (const auto &lo : {QStringLiteral("127.0.0.0/8"), QStringLiteral("::1/128")}) {
+                if (!effectiveLanCidrs.contains(lo)) lanCidrsJson.append(lo);
+            }
+            // Insert right after leading sniff / hijack-dns / resolve rules so DNS is hijacked first.
+            qsizetype insertPos = 0;
+            while (insertPos < rules.size() && rules[insertPos].isObject()) {
+                const auto action = valueNamed(rules[insertPos].toObject(), QLatin1String("action")).toString();
+                if (action == QLatin1String("sniff") || action == QLatin1String("hijack-dns") || action == QLatin1String("resolve")) {
+                    ++insertPos;
+                } else {
+                    break;
                 }
-                if (routeChanged) {
-                    removeAllNamed(route, QLatin1String("rules"));
-                    route.insert(QStringLiteral("rules"), rules);
-                }
             }
-            const auto finalTag = valueNamed(route, QLatin1String("final")).toString();
-            if (finalTag.isEmpty() || directTags.contains(finalTag) || finalTag == QLatin1String("direct")) {
-                removeAllNamed(route, QLatin1String("final"));
-                route.insert(QStringLiteral("final"), primaryTag);
-                routeChanged = true;
+            const QJsonObject lanDirect{
+                {QStringLiteral("ip_cidr"), lanCidrsJson},
+                {QStringLiteral("action"), QStringLiteral("route")},
+                {QStringLiteral("outbound"), firstDirectTag},
+            };
+            rules.insert(insertPos, lanDirect);
+            if (!nonLoopbackLanCidrs.isEmpty()) {
+                const QJsonObject lanDnsGuard{
+                    {QStringLiteral("ip_cidr"), nonLoopbackLanCidrs},
+                    {QStringLiteral("port"), QJsonArray{53, 853}},
+                    {QStringLiteral("action"), QStringLiteral("reject")},
+                };
+                rules.insert(insertPos, lanDnsGuard);
             }
-            if (routeChanged) {
-                removeAllNamed(cfg, QLatin1String("route"));
-                cfg.insert(QStringLiteral("route"), route);
-                res.modified = true;
-            }
-        } else {
-            cfg.insert(QStringLiteral("route"), QJsonObject{{QStringLiteral("final"), primaryTag}});
+            rulesChanged = true;
+        }
+        if (rulesChanged) {
+            removeAllNamed(route, QLatin1String("rules"));
+            route.insert(QStringLiteral("rules"), rules);
+            routeChanged = true;
+        }
+        const auto finalTag = valueNamed(route, QLatin1String("final")).toString();
+        if (finalTag.isEmpty() || directTags.contains(finalTag) || finalTag == QLatin1String("direct")) {
+            removeAllNamed(route, QLatin1String("final"));
+            route.insert(QStringLiteral("final"), primaryTag);
+            routeChanged = true;
+        }
+        if (routeChanged) {
+            removeAllNamed(cfg, QLatin1String("route"));
+            cfg.insert(QStringLiteral("route"), route);
             res.modified = true;
         }
 
@@ -903,10 +1015,50 @@ namespace Configs::ProviderRouting {
         return profile.source_gid >= 0;
     }
 
+    bool IsPrivateLanCidr(const QString &cidr) {
+        const auto trimmed = cidr.trimmed();
+        if (trimmed.isEmpty()) return false;
+        const auto parsed = QHostAddress::parseSubnet(trimmed);
+        if (parsed.second < 0 || parsed.first.isNull()) return false;
+        static constexpr const char *kAllowedParents[] = {
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "169.254.0.0/16",
+            "127.0.0.0/8",
+            "224.0.0.0/4",
+            "255.255.255.255/32",
+            "fc00::/7",
+            "fe80::/10",
+            "::1/128",
+            "ff00::/8",
+        };
+        for (const auto *parent : kAllowedParents) {
+            if (isSubnetContainedIn(parsed.first, parsed.second, parent)) return true;
+        }
+        return false;
+    }
+
+    QStringList FilterEffectiveLanCidrs(const QStringList &configuredRanges, bool strictKillSwitch) {
+        QStringList out;
+        QSet<QString> seen;
+        for (const auto &raw : configuredRanges) {
+            const auto norm = normalizeCidrEntry(raw);
+            if (norm.isEmpty()) continue;
+            if (strictKillSwitch && !IsPrivateLanCidr(norm)) continue;
+            if (!seen.contains(norm)) {
+                seen.insert(norm);
+                out << norm;
+            }
+        }
+        return out;
+    }
+
     std::shared_ptr<RouteProfile> EffectiveRouteProfile(const std::shared_ptr<RouteProfile> &profile,
                                                         bool useProviderRouting,
                                                         bool strictKillSwitch,
-                                                        QString *error) {
+                                                        QString *error,
+                                                        bool allowLan) {
         if (!profile) return nullptr;
         auto effective = std::make_shared<RouteProfile>(*profile);
 
@@ -923,7 +1075,7 @@ namespace Configs::ProviderRouting {
             }
         }
 
-        // Strict Kill Switch takes priority over both local and provider direct rules.
+        // Strict Kill Switch takes priority over non-LAN direct rules.
         if (strictKillSwitch) {
             if (effective->isRaw) {
                 const auto parsed = QString2QJsonObject(effective->rawRoute);
@@ -937,10 +1089,19 @@ namespace Configs::ProviderRouting {
                     if (rule->disabled || rule->type == endpointPreferredBy) continue;
                     const bool isRouteAction = rule->action.isEmpty() || rule->action == QLatin1String("route");
                     if (rule->action == QLatin1String("bypass")) {
-                        rule->action = QStringLiteral("route");
-                        rule->outboundID = proxyID;
+                        if (allowLan && isPrivateOnlyDirectRule(*rule)) {
+                            // Handled by the DNS-guarded Bypass LAN rule; do not invert into proxy/hijacked IP.
+                            rule->disabled = true;
+                        } else {
+                            rule->action = QStringLiteral("route");
+                            rule->outboundID = proxyID;
+                        }
                     } else if (isRouteAction && rule->outboundID == directID) {
-                        rule->outboundID = proxyID;
+                        if (allowLan && isPrivateOnlyDirectRule(*rule)) {
+                            rule->disabled = true;
+                        } else {
+                            rule->outboundID = proxyID;
+                        }
                     }
                 }
                 if (effective->defaultOutboundID == directID) {

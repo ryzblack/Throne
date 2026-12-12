@@ -1515,7 +1515,7 @@
           <item row="0" column="0">
            <widget class="QCheckBox" name="kill_switch">
             <property name="toolTip">
-             <string>Strict Kill Switch: block all IPv4, IPv6, and DNS traffic outside the VPN tunnel, including LAN and local direct rules. Remains active across disconnect, GUI exit, and crash until explicitly disabled.</string>
+             <string>Strict Kill Switch: block all external IPv4, IPv6, and DNS traffic outside the VPN tunnel, including local direct rules. LAN access follows Private Range Bypass in Tun Settings (LAN DNS stays blocked). Remains active across disconnect, GUI exit, and crash until explicitly disabled.</string>
             </property>
             <property name="text">
              <string>Kill switch</string>

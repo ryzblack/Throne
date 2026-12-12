@@ -24,7 +24,7 @@ This fork extends upstream [throneproj/Throne](https://github.com/throneproj/Thr
   - **Windows**: persistent non-dynamic WFP provider/sublayer
   - **macOS**: persistent `pf` anchor `com.apple/000.throne-killswitch`
 - **Strict fail-closed lifecycle**: once enabled (off by default, with an explicit confirmation dialog before arming), blocking persists across disconnect, reconnect, profile switch, network change, sleep/wake, GUI exit, and GUI/core crash until explicitly disarmed.
-- **No silent bypasses**: LAN traffic and local/provider `direct` routing rules do not bypass an active strict Kill Switch; 6 confirmed OS lifecycle states (`Disabled`, `Arming`, `Blocked`, `Protected`, `Disarming`, `Error`) are reconciled on startup via `ThroneCore --guard-status`.
+- **No silent bypasses & Bypass LAN support**: external `direct` routing rules and direct DNS never bypass an active Kill Switch; local network access (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`, plus `localhost`) is controlled cleanly via **Tun Settings -> Private Range Bypass** (`disable_private_range_bypass`) independently of provider routing, while LAN DNS (ports `53`/`853`) and external traffic remain strictly blocked under Kill Switch. 6 confirmed OS lifecycle states (`Disabled`, `Arming`, `Blocked`, `Protected`, `Disarming`, `Error`) are reconciled on startup via `ThroneCore --guard-status`.
 - **Emergency recovery & clean uninstall**: disarm rules anytime with `ThroneCore --guard-disarm` (or `./script/install_fork.sh disarm`); uninstallers disarm Throne's firewall rules before removing binaries without touching foreign firewall rules.
 
 ### 2. Disable Provider Routing (`Use provider routing`)

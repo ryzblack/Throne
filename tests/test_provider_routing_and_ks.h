@@ -14,5 +14,7 @@ private slots:
     void xrayFullConfigFilteringAndSafety();
     void routeProfileAllFourCombinations();
     void singBoxFullConfigKillSwitchEnforcement();
+    void bypassLanCidrValidationAndKillSwitchFiltering();
+    void bypassLanMatrixWithKillSwitchAndProviderRouting();
     void killSwitchEffectiveStateTransitions();
 };

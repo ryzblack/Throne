@@ -81,6 +81,52 @@ func TestKillSwitchEnforcedSingBoxFullConfigValid(t *testing.T) {
 	}
 }
 
+func TestBypassLanWithKillSwitchSingBoxConfigValid(t *testing.T) {
+	// Mirrors generated sing-box config with Bypass LAN + Kill Switch + Provider Routing OFF:
+	// DNS is hijacked first, raw LAN DNS ports 53/853 are rejected, and private LAN CIDRs go direct.
+	cfg := []byte(`{
+		"log": {"level": "info"},
+		"dns": {
+			"servers": [{"tag": "dns-remote", "type": "udp", "server": "1.1.1.1", "detour": "proxy"}],
+			"final": "dns-remote"
+		},
+		"inbounds": [
+			{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 0}
+		],
+		"outbounds": [
+			{
+				"type": "vless",
+				"tag": "proxy",
+				"server": "198.51.100.10",
+				"server_port": 443,
+				"uuid": "11111111-2222-3333-4444-555555555555"
+			},
+			{"type": "direct", "tag": "direct"}
+		],
+		"route": {
+			"rules": [
+				{"action": "sniff"},
+				{"protocol": "dns", "action": "hijack-dns"},
+				{
+					"ip_cidr": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"],
+					"port": [53, 853],
+					"action": "reject"
+				},
+				{
+					"ip_cidr": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10", "127.0.0.0/8", "::1/128"],
+					"action": "route",
+					"outbound": "direct"
+				}
+			],
+			"final": "proxy",
+			"default_domain_resolver": "dns-remote"
+		}
+	}`)
+	if err := Check(cfg); err != nil {
+		t.Fatalf("Bypass LAN + Kill Switch sing-box config rejected by real sing-box Check(): %v", err)
+	}
+}
+
 func TestBrokenOutboundReferenceRejectedBySingBox(t *testing.T) {
 	broken := []byte(`{
 		"outbounds": [

@@ -181,7 +181,9 @@ namespace Configs {
                     return res;
                 }
                 if (dataManager->settingsRepo->kill_switch) {
-                    const auto enforced = ProviderRouting::EnforceKillSwitchOnSingBoxFullConfig(coreConfig);
+                    const bool allowLan = !dataManager->settingsRepo->disable_private_range_bypass;
+                    const auto enforced = ProviderRouting::EnforceKillSwitchOnSingBoxFullConfig(
+                        coreConfig, allowLan, dataManager->settingsRepo->vpn_private_ranges);
                     if (!enforced.error.isEmpty()) {
                         res->error = enforced.error;
                         return res;

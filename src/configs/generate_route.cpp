@@ -221,12 +221,14 @@ namespace Configs {
 
                 QJsonArray routeExcludeAddrs;
                 QStringList excludedRanges;
-                if (settings.kill_switch) {
-                    // Strict Kill Switch keeps loopback local while refusing LAN/private range bypasses.
-                    routeExcludeAddrs = {"127.0.0.0/8"};
-                } else if (!settings.disable_private_range_bypass) {
+                if (!settings.disable_private_range_bypass) {
+                    // Bypass LAN works in TUN mode both with and without Kill Switch; under Kill Switch
+                    // bypassedPrivateRanges is already restricted strictly to private LAN CIDRs.
                     routeExcludeAddrs = {"127.0.0.0/8", "255.255.255.255/32"};
                     if (!tun.privateRangesAsRuleSet) excludedRanges = tun.bypassedPrivateRanges;
+                } else if (settings.kill_switch) {
+                    // Keep loopback local while blocking all LAN/private ranges.
+                    routeExcludeAddrs = {"127.0.0.0/8"};
                 }
                 QJsonArray routeExcludeSets;
                 if (tun.privateRangesAsRuleSet) routeExcludeSets << tags::privateRangesRuleSet;
@@ -321,7 +323,8 @@ namespace Configs {
                 ctx.error = "Routing profile does not exist, try resetting the routing profile in Routing Settings";
                 return;
             }
-            routeChain = ProviderRouting::EffectiveRouteProfile(routeChain, settings.use_provider_routing, settings.kill_switch, &ctx.error);
+            const bool allowLan = !settings.disable_private_range_bypass;
+            routeChain = ProviderRouting::EffectiveRouteProfile(routeChain, settings.use_provider_routing, settings.kill_switch, &ctx.error, allowLan);
             if (routeChain == nullptr) return;
             const auto &routeDeps = ctx.prerequisites.routing;
 
@@ -488,6 +491,34 @@ namespace Configs {
             appendIfSet(injected.resolve, Kind::Resolve);
             appendIfSet(injected.dnsHijack, Kind::DnsHijack);
             appendIfSet(injected.dnsInReject, Kind::DnsInboundReject);
+            if (allowLan && ctx.policy.fullRouting && !ctx.prerequisites.tun.bypassedPrivateRanges.isEmpty()) {
+                // Route private LAN ranges directly inside sing-box as well (covers System Proxy / Mixed
+                // mode and any LAN flow entering core when provider routing is disabled). Placed after
+                // dnsHijack so DNS is hijacked first; under Kill Switch, also reject raw port 53/853 to LAN.
+                QJsonArray nonLoopbackLanCidrs;
+                QJsonArray lanCidrs;
+                for (const auto &range : ctx.prerequisites.tun.bypassedPrivateRanges) {
+                    lanCidrs.append(range);
+                    if (range != QLatin1String("127.0.0.0/8") && range != QLatin1String("::1/128")) {
+                        nonLoopbackLanCidrs.append(range);
+                    }
+                }
+                for (const auto &lo : {QStringLiteral("127.0.0.0/8"), QStringLiteral("::1/128")}) {
+                    if (!ctx.prerequisites.tun.bypassedPrivateRanges.contains(lo)) lanCidrs.append(lo);
+                }
+                if (settings.kill_switch && !nonLoopbackLanCidrs.isEmpty()) {
+                    append(QJsonObject{
+                        {"ip_cidr", nonLoopbackLanCidrs},
+                        {"port", QJsonArray{53, 853}},
+                        {"action", "reject"},
+                    }, Kind::LanBypass, QStringLiteral("Bypass LAN DNS guard"));
+                }
+                append(QJsonObject{
+                    {"ip_cidr", lanCidrs},
+                    {"action", "route"},
+                    {"outbound", tags::direct},
+                }, Kind::LanBypass, QStringLiteral("Bypass LAN"));
+            }
             const bool originsKnown = profileOrigins.size() == profileRules.size();
             for (const auto& r : profileRules) routeRules.append(r);
             origins.append(profileOrigins);

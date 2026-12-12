@@ -514,6 +514,8 @@ QString DialogRuleTester::originLabel(const Configs::RouteRuleOrigin &origin, co
             return tr("DNS hijack (Throne)");
         case Kind::DnsInboundReject:
             return tr("DNS inbound guard (Throne)");
+        case Kind::LanBypass:
+            return origin.name.isEmpty() ? tr("Bypass LAN (Throne)") : origin.name;
         case Kind::AdBlock:
             return tr("AdBlock");
         case Kind::EndpointGate: {

@@ -31,6 +31,26 @@ func TestNewRulesetStrictNoLanSets(t *testing.T) {
 	}
 }
 
+func TestNewRulesetAllowLanHasLanAndDnsGuardSets(t *testing.T) {
+	table := &nftables.Table{Name: persistentTableName, Family: nftables.TableFamilyINet}
+	cfg, err := parseConfig(`{"allow_lan":true,"persistent":true,"tun_name":"throne-tun","tun_cidrs":["172.19.0.1/24"]}`)
+	if err != nil {
+		t.Fatalf("parseConfig: %v", err)
+	}
+	rs, err := newRuleset(table, cfg)
+	if err != nil {
+		t.Fatalf("newRuleset: %v", err)
+	}
+	if len(rs.sets) != 3 {
+		t.Fatalf("expected 3 sets (lan4, lan6, lan_dns_ports) when AllowLAN=true, got %d", len(rs.sets))
+	}
+	for _, ch := range rs.chains {
+		if ch.Policy == nil || *ch.Policy != nftables.ChainPolicyDrop {
+			t.Fatalf("chain %s must still have default policy DROP when AllowLAN=true", ch.Name)
+		}
+	}
+}
+
 func TestLanResolversLinux(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "resolv.conf")

@@ -402,6 +402,184 @@ void ProviderRoutingAndKillSwitchTest::singBoxFullConfigKillSwitchEnforcement() 
         QCOMPARE(dns["rules"].toArray()[0].toObject()["server"].toString(), QStringLiteral("dns-remote"));
     }
 
+void ProviderRoutingAndKillSwitchTest::bypassLanCidrValidationAndKillSwitchFiltering() {
+        // Required LAN ranges + sub-ranges + loopback must be accepted.
+        for (const auto &cidr : {
+                 QStringLiteral("10.0.0.0/8"),
+                 QStringLiteral("10.20.30.0/24"),
+                 QStringLiteral("172.16.0.0/12"),
+                 QStringLiteral("172.16.5.1/32"),
+                 QStringLiteral("192.168.0.0/16"),
+                 QStringLiteral("192.168.1.10/32"),
+                 QStringLiteral("169.254.0.0/16"),
+                 QStringLiteral("fc00::/7"),
+                 QStringLiteral("fd12:3456::/32"),
+                 QStringLiteral("fe80::/10"),
+                 QStringLiteral("127.0.0.0/8"),
+                 QStringLiteral("::1/128"),
+             }) {
+            QVERIFY2(Configs::ProviderRouting::IsPrivateLanCidr(cidr), qPrintable("Expected private LAN CIDR: " + cidr));
+        }
+
+        // Public IPs and overly broad prefixes must be strictly rejected under Kill Switch.
+        for (const auto &cidr : {
+                 QStringLiteral("0.0.0.0/0"),
+                 QStringLiteral("127.0.0.0/0"),
+                 QStringLiteral("10.0.0.0/4"),
+                 QStringLiteral("172.32.0.0/12"),
+                 QStringLiteral("1.1.1.1/32"),
+                 QStringLiteral("8.8.8.8/32"),
+                 QStringLiteral("::/0"),
+                 QStringLiteral("2001:db8::/32"),
+                 QStringLiteral("not-a-cidr"),
+             }) {
+            QVERIFY2(!Configs::ProviderRouting::IsPrivateLanCidr(cidr), qPrintable("Expected non-LAN CIDR to be rejected: " + cidr));
+        }
+
+        const QStringList mixed = {
+            QStringLiteral("10.0.0.0/8"),
+            QStringLiteral("192.168.0.0/16"),
+            QStringLiteral("8.8.8.8/32"),
+            QStringLiteral("fc00::/7"),
+            QStringLiteral("fe80::/10"),
+            QStringLiteral("0.0.0.0/0"),
+        };
+        const auto noKs = Configs::ProviderRouting::FilterEffectiveLanCidrs(mixed, false);
+        QVERIFY(noKs.contains(QStringLiteral("8.8.8.8/32")));
+        const auto withKs = Configs::ProviderRouting::FilterEffectiveLanCidrs(mixed, true);
+        QVERIFY(withKs.contains(QStringLiteral("10.0.0.0/8")));
+        QVERIFY(withKs.contains(QStringLiteral("192.168.0.0/16")));
+        QVERIFY(withKs.contains(QStringLiteral("fc00::/7")));
+        QVERIFY(withKs.contains(QStringLiteral("fe80::/10")));
+        QVERIFY(!withKs.contains(QStringLiteral("8.8.8.8/32")));
+        QVERIFY(!withKs.contains(QStringLiteral("0.0.0.0/0")));
+
+        // Verify schema restarts routing, TUN, and Kill Switch when Bypass LAN changes.
+        const auto *bypassKey = Configs::SettingsSchema::Find(QStringLiteral("disable_private_range_bypass"));
+        QVERIFY(bypassKey != nullptr);
+        QVERIFY((bypassKey->effects & Configs::SettingsSchema::RestartTun) != 0);
+        QVERIFY((bypassKey->effects & Configs::SettingsSchema::RestartRouting) != 0);
+        QVERIFY((bypassKey->effects & Configs::SettingsSchema::KillSwitch) != 0);
+    }
+
+void ProviderRoutingAndKillSwitchTest::bypassLanMatrixWithKillSwitchAndProviderRouting() {
+        // 1. EffectiveRouteProfile: under KS=on + allowLan=true, pure private direct rule must NOT be
+        // inverted to proxy (which would hijack LAN), while public direct rules & final STILL go to proxy.
+        auto profile = std::make_shared<Configs::RouteProfile>();
+        profile->source_gid = 7;
+        profile->defaultOutboundID = Configs::directID;
+
+        auto lanDirect = std::make_shared<Configs::RouteRule>();
+        lanDirect->name = QStringLiteral("local-lan");
+        lanDirect->ip_is_private = true;
+        lanDirect->outboundID = Configs::directID;
+
+        auto publicDirect = std::make_shared<Configs::RouteRule>();
+        publicDirect->name = QStringLiteral("local-public-direct");
+        publicDirect->domain_suffix = {QStringLiteral("example.org")};
+        publicDirect->outboundID = Configs::directID;
+
+        auto remoteDirect = std::make_shared<Configs::RouteRule>();
+        remoteDirect->name = QStringLiteral("provider-rule");
+        remoteDirect->remote = true;
+        remoteDirect->domain_suffix = {QStringLiteral("provider.example")};
+        remoteDirect->outboundID = Configs::directID;
+
+        profile->Rules = {lanDirect, publicDirect, remoteDirect};
+
+        const auto effKsLanRtOff = Configs::ProviderRouting::EffectiveRouteProfile(profile, false, true, nullptr, true);
+        QVERIFY(effKsLanRtOff != nullptr);
+        QCOMPARE(effKsLanRtOff->defaultOutboundID, Configs::proxyID);
+        QCOMPARE(effKsLanRtOff->Rules.size(), 2); // remote provider rule stripped
+        QCOMPARE(effKsLanRtOff->Rules[0]->disabled, true); // private direct disabled instead of inverted to proxy
+        QCOMPARE(effKsLanRtOff->Rules[0]->outboundID, Configs::directID);
+        QCOMPARE(effKsLanRtOff->Rules[1]->outboundID, Configs::proxyID); // public direct rewritten to proxy
+
+        // Under KS=on + allowLan=false, private direct rule IS rewritten to proxy.
+        const auto effKsNoLan = Configs::ProviderRouting::EffectiveRouteProfile(profile, false, true, nullptr, false);
+        QCOMPARE(effKsNoLan->Rules[0]->disabled, false);
+        QCOMPARE(effKsNoLan->Rules[0]->outboundID, Configs::proxyID);
+
+        // 2. EnforceKillSwitchOnSingBoxFullConfig with allowLan=true keeps private LAN exclusions,
+        // strips public exclusions, injects LAN DNS port 53/853 reject guard BEFORE LAN direct rule,
+        // keeps provider direct rules rewritten to VPN, and preserves original JSON untouched.
+        const auto cfg = parseObj(R"({
+            "dns": {
+                "servers": [
+                    {"tag": "dns-remote", "type": "https", "server": "1.1.1.1", "detour": "vpn"},
+                    {"tag": "dns-direct", "type": "udp", "server": "192.168.1.1"}
+                ],
+                "rules": [{"domain_suffix": ["local"], "server": "dns-direct"}],
+                "final": "dns-direct"
+            },
+            "inbounds": [
+                {
+                    "type": "tun",
+                    "tag": "tun-in",
+                    "route_exclude_address": ["127.0.0.0/8", "192.168.0.0/16", "8.8.8.8/32"],
+                    "route_exclude_address_set": ["geoip-private"]
+                }
+            ],
+            "outbounds": [
+                {"type": "vless", "tag": "vpn", "server": "vpn.example.com", "server_port": 443},
+                {"type": "direct", "tag": "direct"}
+            ],
+            "route": {
+                "rules": [
+                    {"action": "sniff"},
+                    {"protocol": "dns", "action": "hijack-dns"},
+                    {"domain_suffix": ["ru"], "outbound": "direct"}
+                ],
+                "final": "direct"
+            }
+        })");
+        const auto originalSnapshot = cfg;
+
+        const QStringList configuredRanges = {
+            QStringLiteral("10.0.0.0/8"),
+            QStringLiteral("172.16.0.0/12"),
+            QStringLiteral("192.168.0.0/16"),
+            QStringLiteral("169.254.0.0/16"),
+            QStringLiteral("fc00::/7"),
+            QStringLiteral("fe80::/10"),
+            QStringLiteral("1.1.1.1/32"),
+        };
+        const auto res = Configs::ProviderRouting::EnforceKillSwitchOnSingBoxFullConfig(cfg, true, configuredRanges);
+        QVERIFY2(res.error.isEmpty(), qPrintable(res.error));
+        QCOMPARE(cfg, originalSnapshot); // Original JSON never modified!
+
+        const auto tun = res.config["inbounds"].toArray()[0].toObject();
+        QVERIFY(!tun.contains("route_exclude_address_set"));
+        QStringList exclList;
+        for (const auto &v : tun["route_exclude_address"].toArray()) exclList << v.toString();
+        QVERIFY(exclList.contains(QStringLiteral("127.0.0.0/8")));
+        QVERIFY(exclList.contains(QStringLiteral("10.0.0.0/8")));
+        QVERIFY(exclList.contains(QStringLiteral("172.16.0.0/12")));
+        QVERIFY(exclList.contains(QStringLiteral("192.168.0.0/16")));
+        QVERIFY(exclList.contains(QStringLiteral("169.254.0.0/16")));
+        QVERIFY(exclList.contains(QStringLiteral("fc00::/7")));
+        QVERIFY(exclList.contains(QStringLiteral("fe80::/10")));
+        QVERIFY(!exclList.contains(QStringLiteral("8.8.8.8/32")));
+        QVERIFY(!exclList.contains(QStringLiteral("1.1.1.1/32")));
+
+        const auto route = res.config["route"].toObject();
+        QCOMPARE(route["final"].toString(), QStringLiteral("vpn"));
+        const auto rules = route["rules"].toArray();
+        // Order: [0] sniff, [1] hijack-dns, [2] LAN DNS reject (53,853), [3] LAN direct, [4] rewritten provider rule -> vpn
+        QCOMPARE(rules.size(), 5);
+        QCOMPARE(rules[0].toObject()["action"].toString(), QStringLiteral("sniff"));
+        QCOMPARE(rules[1].toObject()["action"].toString(), QStringLiteral("hijack-dns"));
+        QCOMPARE(rules[2].toObject()["action"].toString(), QStringLiteral("reject"));
+        QCOMPARE(rules[2].toObject()["port"].toArray(), (QJsonArray{53, 853}));
+        QCOMPARE(rules[3].toObject()["outbound"].toString(), QStringLiteral("direct"));
+        QCOMPARE(rules[4].toObject()["outbound"].toString(), QStringLiteral("vpn"));
+
+        // DNS must still stay on proxy DNS (zero DNS leaks!).
+        const auto dns = res.config["dns"].toObject();
+        QCOMPARE(dns["final"].toString(), QStringLiteral("dns-remote"));
+        QCOMPARE(dns["rules"].toArray()[0].toObject()["server"].toString(), QStringLiteral("dns-remote"));
+    }
+
     // T05: KillSwitch 6-state effective lifecycle & honest OS state reporting.
 void ProviderRoutingAndKillSwitchTest::killSwitchEffectiveStateTransitions() {
         using S = Sys::KillSwitch::State;

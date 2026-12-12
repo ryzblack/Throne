@@ -114,9 +114,11 @@ namespace Sys {
                 if (!native.isEmpty() && !config.extraPaths.contains(native, Qt::CaseInsensitive)) config.extraPaths << native;
             }
 #endif
-            // Strict Kill Switch mode: never auto-allow LAN, and persist OS firewall rules across disconnect/exit/crash.
+            // Persistent strict Kill Switch: block all external traffic and DNS outside the tunnel across
+            // disconnect/exit/crash. Respect Private Range Bypass (allow_lan) while OS firewall backends
+            // continue dropping LAN DNS ports 53/853 and all external traffic.
             const QJsonObject object{
-                {"allow_lan", false},
+                {"allow_lan", !settings->disable_private_range_bypass},
                 {"persistent", true},
                 {"tun_name", tunName()},
                 {"tun_cidrs", QJsonArray{settings->vpn_tun_ipv4_cidr, settings->vpn_tun_ipv6_cidr}},

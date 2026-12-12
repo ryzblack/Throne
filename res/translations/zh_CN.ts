@@ -1514,13 +1514,13 @@ Included: %2</source>
         <translation>状态：已禁用</translation>
     </message>
     <message>
-        <source>Strict Kill Switch blocks all IPv4, IPv6, and DNS traffic outside the VPN tunnel, including LAN and local direct routing rules.
+        <source>Strict Kill Switch blocks all external IPv4, IPv6, and DNS traffic outside the VPN tunnel, including local direct routing rules. Local network (LAN) access follows Private Range Bypass in Tun Settings while LAN DNS remains blocked.
 
 Blocking stays active even when you disconnect, close, or crash Throne until you explicitly disable Kill Switch. System proxy alone does not provide a system tunnel; enable Tun mode for protected internet access.
 
 If you cannot reopen Throne, restore network access with:
 %1</source>
-        <translation>严格 Kill Switch 会阻止 VPN 隧道之外的所有 IPv4、IPv6 和 DNS 流量，包括局域网和本地直连规则。
+        <translation>严格 Kill Switch 会阻止 VPN 隧道之外的所有外部 IPv4、IPv6 和 DNS 流量，包括本地直连规则。局域网 (LAN) 访问遵循 Tun 设置中的私有网段绕过配置，同时局域网 DNS 仍保持阻止。
 
 即使断开连接、关闭或崩溃 Throne，阻止状态也会持续生效，直到您显式关闭 Kill Switch。仅系统代理无法提供系统级隧道；请启用 Tun 模式以获得受保护的网络访问。
 
@@ -1528,8 +1528,8 @@ If you cannot reopen Throne, restore network access with:
 %1</translation>
     </message>
     <message>
-        <source>Strict Kill Switch: block all IPv4, IPv6, and DNS traffic outside the VPN tunnel, including LAN and local direct rules. Remains active across disconnect, GUI exit, and crash until explicitly disabled.</source>
-        <translation>严格 Kill Switch：阻止 VPN 隧道之外的所有 IPv4、IPv6 和 DNS 流量，包括局域网和本地直连规则。在断开连接、退出界面或崩溃后仍保持生效，直到显式关闭。</translation>
+        <source>Strict Kill Switch: block all external IPv4, IPv6, and DNS traffic outside the VPN tunnel, including local direct rules. LAN access follows Private Range Bypass in Tun Settings (LAN DNS stays blocked). Remains active across disconnect, GUI exit, and crash until explicitly disabled.</source>
+        <translation>严格 Kill Switch：阻止 VPN 隧道之外的所有外部 IPv4、IPv6 和 DNS 流量，包括本地直连规则。局域网 (LAN) 访问遵循 Tun 设置中的私有网段绕过配置（局域网 DNS 仍被阻止）。在断开连接、退出界面或崩溃后仍保持生效，直到显式关闭。</translation>
     </message>
 </context>
 <context>
@@ -16495,6 +16495,10 @@ Remove that endpoint from this routing profile as well?</source>
     <message>
         <source>Route Lookup</source>
         <translation>路由查询</translation>
+    </message>
+    <message>
+        <source>Bypass LAN (Throne)</source>
+        <translation>绕过局域网 (Throne)</translation>
     </message>
 </context>
 <context>

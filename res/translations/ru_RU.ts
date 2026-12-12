@@ -642,8 +642,8 @@ Outbound: %4</translation>
         <translation>Безопасность</translation>
     </message>
     <message>
-        <source>Strict Kill Switch: block all IPv4, IPv6, and DNS traffic outside the VPN tunnel, including LAN and local direct rules. Remains active across disconnect, GUI exit, and crash until explicitly disabled.</source>
-        <translation>Строгий Kill Switch: блокировать весь трафик IPv4, IPv6 и DNS вне VPN-туннеля, включая LAN и локальные direct-правила. Остаётся активным при отключении, выходе и аварийном завершении GUI до явного выключения.</translation>
+        <source>Strict Kill Switch: block all external IPv4, IPv6, and DNS traffic outside the VPN tunnel, including local direct rules. LAN access follows Private Range Bypass in Tun Settings (LAN DNS stays blocked). Remains active across disconnect, GUI exit, and crash until explicitly disabled.</source>
+        <translation>Строгий Kill Switch: блокирует весь внешний трафик IPv4, IPv6 и DNS вне VPN-туннеля, включая локальные direct-правила. Доступ к локальной сети (LAN) управляется настройкой обхода приватных диапазонов в параметрах Tun (LAN DNS остаётся заблокированным). Остаётся активным при отключении, выходе и сбое GUI до явного отключения.</translation>
     </message>
     <message>
         <source>Kill switch</source>
@@ -666,17 +666,17 @@ Outbound: %4</translation>
         <translation>Включить строгий Kill Switch</translation>
     </message>
     <message>
-        <source>Strict Kill Switch blocks all IPv4, IPv6, and DNS traffic outside the VPN tunnel, including LAN and local direct routing rules.
+        <source>Strict Kill Switch blocks all external IPv4, IPv6, and DNS traffic outside the VPN tunnel, including local direct routing rules. Local network (LAN) access follows Private Range Bypass in Tun Settings while LAN DNS remains blocked.
 
 Blocking stays active even when you disconnect, close, or crash Throne until you explicitly disable Kill Switch. System proxy alone does not provide a system tunnel; enable Tun mode for protected internet access.
 
 If you cannot reopen Throne, restore network access with:
 %1</source>
-        <translation>Строгий Kill Switch блокирует весь трафик IPv4, IPv6 и DNS вне VPN-туннеля, включая локальную сеть (LAN) и локальные правила прямого выхода (direct).
+        <translation>Строгий Kill Switch блокирует весь внешний трафик IPv4, IPv6 и DNS вне VPN-туннеля, включая локальные direct-правила. Доступ к локальной сети (LAN) следует настройке обхода приватных диапазонов в параметрах Tun, при этом LAN DNS остаётся заблокированным.
 
-Блокировка сохраняется даже при отключении, закрытии или аварийном завершении Throne до явного выключения Kill Switch. Системный прокси сам по себе не является системным туннелем — для защищённого доступа в сеть включите режим Tun.
+Блокировка сохраняется даже при отключении, закрытии или сбое Throne до явного отключения Kill Switch. Один только системный прокси не создаёт системный туннель; включите режим Tun для защищённого доступа в интернет.
 
-Если не удастся открыть Throne повторно, восстановите доступ командой:
+Если не удаётся снова открыть Throne, восстановите доступ к сети командой:
 %1</translation>
     </message>
     <message>
@@ -16745,6 +16745,10 @@ Remove that endpoint from this routing profile as well?</source>
     <message>
         <source>Route Lookup</source>
         <translation>Поиск маршрута</translation>
+    </message>
+    <message>
+        <source>Bypass LAN (Throne)</source>
+        <translation>Обход LAN (Throne)</translation>
     </message>
 </context>
 <context>

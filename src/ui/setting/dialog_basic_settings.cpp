@@ -722,8 +722,9 @@ void DialogBasicSettings::accept() {
 
     if (!snapshot_.kill_switch && proposed.kill_switch) {
         QMessageBox confirm(QMessageBox::Warning, tr("Enable strict Kill Switch"),
-                            tr("Strict Kill Switch blocks all IPv4, IPv6, and DNS traffic outside the VPN tunnel, "
-                               "including LAN and local direct routing rules.\n\n"
+                            tr("Strict Kill Switch blocks all external IPv4, IPv6, and DNS traffic outside the VPN tunnel, "
+                               "including local direct routing rules. Local network (LAN) access follows Private Range Bypass "
+                               "in Tun Settings while LAN DNS remains blocked.\n\n"
                                "Blocking stays active even when you disconnect, close, or crash Throne until you "
                                "explicitly disable Kill Switch. System proxy alone does not provide a system tunnel; "
                                "enable Tun mode for protected internet access.\n\n"

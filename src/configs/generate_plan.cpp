@@ -223,7 +223,8 @@ namespace Configs {
                 ctx.error = "Routing profile does not exist, try resetting the routing profile in Routing Settings";
                 return;
             }
-            routeChain = ProviderRouting::EffectiveRouteProfile(routeChain, settings.use_provider_routing, settings.kill_switch, &ctx.error);
+            const bool allowLan = !settings.disable_private_range_bypass;
+            routeChain = ProviderRouting::EffectiveRouteProfile(routeChain, settings.use_provider_routing, settings.kill_switch, &ctx.error, allowLan);
             if (routeChain == nullptr) return;
             // A verbatim raw profile takes no twins, and an unreachable bridge still starts a tun.
             ctx.l3Bridge = l3BridgeEnabled(ctx) && !(routeChain->isRaw && routeChain->preventModifications);
@@ -422,8 +423,9 @@ namespace Configs {
                 .ipCIDRs = &preReqs.tun.directIPCIDRs,
             });
 
-            // Strict Kill Switch never bypasses LAN/private ranges automatically.
-            if (!settings.disable_private_range_bypass && !settings.kill_switch) {
+            // Compute Bypass LAN ranges independently of provider routing; under Kill Switch,
+            // strictly restrict exclusions/bypasses to private LAN CIDRs so public IPs never leak.
+            if (!settings.disable_private_range_bypass) {
                 const auto hijackedIPs = routeChain->get_hijacked_ips();
                 // sing-tun keeps an excluded range out of the Tun entirely, so a rule aimed at one never fires (#1741).
                 for (const auto &saved : settings.vpn_private_ranges) {
@@ -431,6 +433,9 @@ namespace Configs {
                     const auto range = routeExcludePrefix(saved);
                     if (range.isEmpty()) {
                         if (ctx.tunEnabled) MW_show_log(QObject::tr("Skipped the Tun private range \"%1\": it is not a valid IP address or CIDR.").arg(saved.trimmed()));
+                        continue;
+                    }
+                    if (settings.kill_switch && !ProviderRouting::IsPrivateLanCidr(range)) {
                         continue;
                     }
                     const bool hijacked = std::any_of(hijackedIPs.cbegin(), hijackedIPs.cend(),
